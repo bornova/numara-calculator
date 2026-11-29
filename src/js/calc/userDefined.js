@@ -1,8 +1,6 @@
 import UIkit from 'uikit'
 
-import { math } from '../core/mathInstance.js'
 import {
-  applyUdfuToMath,
   compileUdfItems,
   compileUduItems,
   formatUdfPreview,
@@ -15,15 +13,10 @@ import { dom } from '../dom.js'
 import { highlightJsCode, refreshEditor, udfCodeEditor, udfEditor, uduCodeEditor } from '../editor/index.js'
 import { app } from '../state/appState.js'
 import { events } from '../state/events.js'
-import { parseLegacyUdf, parseLegacyUdu } from '../state/migration.js'
+import { parseLegacyUdf } from '../state/migration.js'
 import { store } from '../state/store.js'
 import { confirm, notify } from '../ui/dialogs.js'
-import { calculate, clearEvaluationCache, validateUdfInWorker } from './calcManager.js'
-
-const udfuState = {
-  previouslyImportedUDFs: [],
-  previouslyCreatedUnits: []
-}
+import { calculate, clearEvaluationCache, validateUdfInWorker, validateUduInWorker } from './calcManager.js'
 
 const editingIndex = {
   func: null,
@@ -232,28 +225,17 @@ async function applyUdf(input) {
 }
 
 /**
- * Applies user-defined units declaratively to the main-thread Math.js instance and persists to storage.
+ * Validates user-defined units via Web Worker evaluation and persists to storage.
  * @param {string} input User-defined unit definition string.
+ * @returns {Promise<Array>} Resolves with parsed structured UDU items.
  */
-function applyUdu(input) {
-  const keys = applyUdfuToMath(math, input, false, udfuState)
+async function applyUdu(input) {
+  const { keys, items } = await validateUduInWorker(input)
 
   app.uduList = keys
   store.set('udu', input)
-}
 
-/**
- * Re-applies active user-defined units to the main-thread Math.js instance after currency state refreshes.
- */
-export function reapplyMainThreadUdu() {
-  const uduSource = store.get('udu')
-  if (!uduSource) return
-
-  try {
-    app.uduList = applyUdfuToMath(math, uduSource, false, udfuState)
-  } catch {
-    // Ignore main-thread re-apply error
-  }
+  return items
 }
 
 /**
@@ -355,16 +337,16 @@ async function commitRawUdfu(rawInput, type, { showSuccess = true } = {}) {
 
   const isFunc = type === 'func'
   const trimmed = rawInput.trim()
-  const prevRaw = store.get(isFunc ? 'udf' : 'udu') ?? ''
 
   try {
+    let parsedItems
+
     if (isFunc) {
       await applyUdf(trimmed)
+      parsedItems = parseLegacyUdf(trimmed, undefined, undefined, { allowEval: false })
     } else {
-      applyUdu(trimmed)
+      parsedItems = await applyUdu(trimmed)
     }
-
-    const parsedItems = isFunc ? parseLegacyUdf(trimmed) : parseLegacyUdu(trimmed, math)
 
     store.set(isFunc ? 'udfItems' : 'uduItems', parsedItems)
     clearEvaluationCache()
@@ -378,14 +360,6 @@ async function commitRawUdfu(rawInput, type, { showSuccess = true } = {}) {
 
     return true
   } catch (error) {
-    if (!isFunc) {
-      try {
-        applyUdu(prevRaw)
-      } catch {
-        // Ignore fallback error
-      }
-    }
-
     notify(escapeHTML(error.message || 'Invalid definition.'), 'danger')
     return false
   } finally {
@@ -464,31 +438,20 @@ async function commitUdfuItems(nextItems, type) {
 
   try {
     const compiled = isFunc ? compileUdfItems(nextItems) : compileUduItems(nextItems)
-    const prevCompiled = store.get(isFunc ? 'udf' : 'udu') ?? ''
 
-    try {
-      if (isFunc) {
-        await applyUdf(compiled)
-      } else {
-        applyUdu(compiled)
-      }
-
-      store.set(isFunc ? 'udfItems' : 'uduItems', nextItems)
-      clearEvaluationCache()
-      refreshEditor()
-      calculate()
-      return true
-    } catch (error) {
-      if (!isFunc) {
-        try {
-          applyUdu(prevCompiled)
-        } catch {
-          // Ignore fallback error
-        }
-      }
-
-      throw error
+    if (isFunc) {
+      await applyUdf(compiled)
+    } else {
+      await applyUdu(compiled)
     }
+
+    store.set(isFunc ? 'udfItems' : 'uduItems', nextItems)
+
+    clearEvaluationCache()
+    refreshEditor()
+    calculate()
+
+    return true
   } catch (error) {
     notify(escapeHTML(error.message || 'Invalid definition.'), 'danger')
     return false
@@ -700,15 +663,26 @@ export function setupUserDefined() {
     typeof storedUdu === 'string' ? storedUdu : Array.isArray(storedUduItems) ? compileUduItems(storedUduItems) : ''
 
   app.udfList = Array.isArray(storedUdfItems) ? storedUdfItems.map((item) => item?.name).filter(Boolean) : []
+  app.uduList = Array.isArray(storedUduItems)
+    ? storedUduItems.flatMap((item) => {
+        const names = item?.name ? [item.name] : []
+        const aliases = item?.aliases
+          ? String(item.aliases)
+              .split(',')
+              .map((a) => a.trim())
+              .filter(Boolean)
+          : []
+
+        return [...names, ...aliases]
+      })
+    : []
 
   if (typeof storedUdf !== 'string' && udfSource) {
     store.set('udf', udfSource)
   }
 
-  try {
-    applyUdu(uduSource)
-  } catch (error) {
-    console.error('Error loading user-defined units:', error)
+  if (typeof storedUdu !== 'string' && uduSource) {
+    store.set('udu', uduSource)
   }
 
   dom.udfSaveButton.addEventListener('click', handleSaveUdf)
