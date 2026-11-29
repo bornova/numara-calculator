@@ -6,7 +6,7 @@ import { INTERNAL_SCOPE_KEYS, REGEX_PLOT } from '../core/constants.js'
 import { parseStrictLocaleNumber } from '../core/formatter.js'
 import { math } from '../core/mathInstance.js'
 import { defaultProxy } from '../core/udfu.js'
-import { debounce, escapeRegExp, getSafeFilename } from '../core/utils.js'
+import { debounce, escapeRegExp, getSafeFilename, isCommaDecimal } from '../core/utils.js'
 import { dom } from '../dom.js'
 import { app } from '../state/appState.js'
 import { initStoreObject, store } from '../state/store.js'
@@ -287,6 +287,17 @@ function resolveAxisLimit(val) {
 }
 
 /**
+ * Formats a numeric axis limit using the active decimal separator.
+ * @param {number} limit Axis boundary value.
+ * @returns {string}
+ */
+function formatAxisLimit(limit) {
+  const str = String(limit)
+
+  return isCommaDecimal(app.settings) ? str.replace('.', ',') : str
+}
+
+/**
  * Populates the plot axis settings dialog inputs from a domain configuration object.
  * @param {{ auto: boolean, axisPrecision: number, x: number[], y: number[] }} domain
  */
@@ -299,7 +310,7 @@ function populatePlotDomainInputs({ auto, x, y, axisPrecision }) {
   dom.plotAxisPrecisionLabel.textContent = axisPrecision
 
   minMaxInputs.forEach((input, i) => {
-    input.value = limits[i]
+    input.value = formatAxisLimit(limits[i])
     input.disabled = auto
   })
 }

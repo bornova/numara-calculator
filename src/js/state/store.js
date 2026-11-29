@@ -101,10 +101,11 @@ export const store = {
    */
   set: (key, value) => {
     try {
-      const obj = getConsolidatedStore() || {}
+      const existing = getConsolidatedStore()
+      const nextObj = existing ? { ...existing } : {}
 
-      obj[key] = value !== null && typeof value === 'object' ? structuredClone(value) : value
-      saveConsolidatedStore(obj)
+      nextObj[key] = value !== null && typeof value === 'object' ? structuredClone(value) : value
+      saveConsolidatedStore(nextObj)
 
       return true
     } catch (error) {
@@ -120,11 +121,12 @@ export const store = {
    */
   remove: (key) => {
     try {
-      const obj = getConsolidatedStore()
+      const existing = getConsolidatedStore()
 
-      if (obj && key in obj) {
-        delete obj[key]
-        saveConsolidatedStore(obj)
+      if (existing && key in existing) {
+        const nextObj = { ...existing }
+        delete nextObj[key]
+        saveConsolidatedStore(nextObj)
       }
     } catch (error) {
       console.error(`Error removing key "${key}" from local storage:`, error)

@@ -866,6 +866,17 @@ div:has(> #logsLink) {
   font-size: 0.85em;
 }
 
+.experimentalBadge {
+  margin-left: 6px;
+  border-radius: 4px;
+  background-color: light-dark(rgba(250, 160, 90, 0.16), rgba(250, 160, 90, 0.18));
+  padding: 1px 6px;
+  color: light-dark(#b35c14, #faa05a);
+  font-size: 0.8em;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
 .udfuItemActions {
   display: none;
   flex-shrink: 0;

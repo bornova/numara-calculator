@@ -31,6 +31,8 @@ const settingsTooltips = {
   lineWrap: 'Enable or disable line wrapping in the calculator display. (Default: Enabled)',
   matchBrackets: 'Highlight matching brackets when the cursor is next to a bracket. (Default: Enabled)',
   matrixType: 'Set the default type for matrices. (Default: Matrix)',
+  mixedInput:
+    'Experimental: Accept all number formats on input while formatting answers with Number format. Requires semicolon (;) as argument separator. Ambiguous 3-digit values (e.g. 1,234 or 1.234) follow Number format and may be misinterpreted across locales. (Default: Disabled)',
   newPageOnStart: 'Open a new calculation page when the application starts. (Default: Disabled)',
   notation: 'Set the number notation format. (Default: Auto)',
   notifyDuration: 'Set how long notifications are displayed on the screen. (Default: 5 seconds)',

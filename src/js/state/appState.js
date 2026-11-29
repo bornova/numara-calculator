@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS = {
   truncateAnswers: true,
   matchBrackets: true,
   matrixType: 'Matrix',
+  mixedInput: false,
   newPageOnStart: false,
   notation: 'auto',
   notifyDuration: '5000',

@@ -3,6 +3,7 @@ import log from 'electron-log'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
+import { config } from './config.js'
 import { getWindow, sendToWindow } from './window.js'
 
 let syncWatcher = null
@@ -52,6 +53,46 @@ export function isValidDirectory(dirPath) {
 }
 
 /**
+ * Returns the authorized sync directory from main-process config if valid and matching any requested path.
+ * @param {string} [requestedDirPath] Optional directory path provided by the renderer.
+ * @returns {string|null} Resolved authorized directory path, or null if unauthorized/invalid.
+ */
+export function getAuthorizedSyncDir(requestedDirPath) {
+  const storedDir = config.get('syncDir')
+
+  if (!isValidDirectory(storedDir)) {
+    return null
+  }
+
+  const resolvedStored = path.resolve(storedDir)
+
+  if (requestedDirPath && path.resolve(String(requestedDirPath)) !== resolvedStored) {
+    return null
+  }
+
+  return resolvedStored
+}
+
+/**
+ * Ensures a target sync file path is not a symbolic link before writing, renaming, or deleting.
+ * @param {string} filePath Target file path.
+ * @returns {Promise<void>}
+ */
+async function assertNotSymlink(filePath) {
+  try {
+    const stat = await fs.promises.lstat(filePath)
+
+    if (stat.isSymbolicLink()) {
+      throw new Error('Symbolic links are not allowed in sync directory')
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      throw error
+    }
+  }
+}
+
+/**
  * Validates and resolves a sync directory path, runs `fn(resolvedDir)`, and logs/rethrows any error.
  * @template T
  * @param {string} dirPath Sync directory path.
@@ -61,11 +102,13 @@ export function isValidDirectory(dirPath) {
  */
 async function withValidSyncDir(dirPath, label, fn) {
   try {
-    if (!isValidDirectory(dirPath)) {
-      throw new Error('Invalid sync directory')
+    const authorizedDir = getAuthorizedSyncDir(dirPath)
+
+    if (!authorizedDir) {
+      throw new Error('Unauthorized or invalid sync directory')
     }
 
-    return await fn(path.resolve(dirPath))
+    return await fn(authorizedDir)
   } catch (error) {
     log.error(`Error ${label}:`, error)
     throw error
@@ -108,7 +151,7 @@ export function stopSyncWatcher() {
  * Registers IPC handlers for local directory synchronization and file watching.
  */
 export function setupSyncHandlers() {
-  ipcMain.handle('checkSyncDirectory', async (event, dirPath) => isValidDirectory(dirPath))
+  ipcMain.handle('checkSyncDirectory', async (event, dirPath) => Boolean(getAuthorizedSyncDir(dirPath)))
 
   ipcMain.handle('selectSyncDirectory', async () => {
     const win = getWindow()
@@ -120,7 +163,14 @@ export function setupSyncHandlers() {
       title: 'Select Local Sync Directory'
     })
 
-    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    if (result.canceled || !result.filePaths[0]) {
+      return null
+    }
+
+    const selected = path.resolve(result.filePaths[0])
+    config.set('syncDir', selected)
+
+    return selected
   })
 
   ipcMain.handle('readSyncDirectory', (event, dirPath) =>
@@ -156,6 +206,7 @@ export function setupSyncHandlers() {
       const base = getSafeSyncBasename(filename)
       const filePath = path.join(resolvedDir, base + '.num')
 
+      await assertNotSymlink(filePath)
       await withFsRetry(() => fs.promises.writeFile(filePath, String(content ?? ''), 'utf8'))
 
       return true
@@ -166,6 +217,8 @@ export function setupSyncHandlers() {
     withValidSyncDir(dirPath, 'deleting sync file', async (resolvedDir) => {
       const base = getSafeSyncBasename(filename)
       const filePath = path.join(resolvedDir, base + '.num')
+
+      await assertNotSymlink(filePath)
 
       try {
         await withFsRetry(() => fs.promises.unlink(filePath))
@@ -193,8 +246,19 @@ export function setupSyncHandlers() {
         }
       }
 
-      if (oldPath.toLowerCase() !== newPath.toLowerCase() && (await pathExists(newPath))) {
-        throw new Error(`Target sync file "${newBase}.num" already exists`)
+      await assertNotSymlink(oldPath)
+      await assertNotSymlink(newPath)
+
+      if (await pathExists(newPath)) {
+        const [oldStat, newStat] = await Promise.all([
+          fs.promises.lstat(oldPath).catch(() => null),
+          fs.promises.lstat(newPath).catch(() => null)
+        ])
+        const sameFile = Boolean(oldStat && newStat && oldStat.dev === newStat.dev && oldStat.ino === newStat.ino)
+
+        if (!sameFile) {
+          throw new Error(`Target sync file "${newBase}.num" already exists`)
+        }
       }
 
       if (await pathExists(oldPath)) {
@@ -207,12 +271,12 @@ export function setupSyncHandlers() {
   )
 
   ipcMain.on('startWatchingSyncDir', (event, dirPath) => {
-    if (!isValidDirectory(dirPath)) {
+    const resolvedDir = getAuthorizedSyncDir(dirPath)
+
+    if (!resolvedDir) {
       stopSyncWatcher()
       return
     }
-
-    const resolvedDir = path.resolve(dirPath)
 
     if (syncWatcher && watchedDirPath === resolvedDir && fs.existsSync(resolvedDir)) {
       return

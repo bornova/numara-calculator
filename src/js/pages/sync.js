@@ -19,6 +19,13 @@ let currentSyncDir = null
 let isSyncing = false
 let pendingResync = false
 let activeDeletionDialog = false
+let syncQueue = Promise.resolve()
+
+function enqueueSync(task) {
+  const next = syncQueue.then(task, task)
+  syncQueue = next.catch(() => {})
+  return next
+}
 
 /**
  * Returns whether Electron folder synchronization is currently enabled and configured.
@@ -238,258 +245,271 @@ export async function triggerFolderSync() {
   isSyncing = true
 
   try {
-    debouncedSavePageState.flush()
+    await enqueueSync(async () => {
+      debouncedSavePageState.flush()
 
-    const exists = await checkSyncDir()
+      const exists = await checkSyncDir()
 
-    if (!exists) return
+      if (!exists) return
 
-    const dirPath = app.settings.syncDir
+      const dirPath = app.settings.syncDir
 
-    if (dirPath !== currentSyncDir) {
-      for (const { timeout } of debounceTimeouts.values()) {
-        clearTimeout(timeout)
+      if (dirPath !== currentSyncDir) {
+        for (const { timeout } of debounceTimeouts.values()) {
+          clearTimeout(timeout)
+        }
+        debounceTimeouts.clear()
+        currentSyncDir = dirPath
+        lastSyncContent.clear()
       }
-      debounceTimeouts.clear()
-      currentSyncDir = dirPath
-      lastSyncContent.clear()
-    }
 
-    const files = await numara.readSyncDirectory(dirPath)
+      const files = await numara.readSyncDirectory(dirPath)
 
-    debouncedSavePageState.flush()
-    const pages = store.get('pages') || []
-    let modified = false
+      debouncedSavePageState.flush()
+      const pages = store.get('pages') || []
+      let modified = false
 
-    const processedPageIds = new Set()
-    const updatedPageData = new Map()
-    const renamedPageNames = new Map()
-    const addedPages = []
-    const deletedPageIds = new Set()
+      const processedPageIds = new Set()
+      const updatedPageData = new Map()
+      const renamedPageNames = new Map()
+      const addedPages = []
+      const deletedPageIds = new Set()
 
-    // Detect external file renames before matching by name so renamed pages preserve their ID and active state
-    const detectedRenames = detectExternalRenames({
-      pages,
-      files,
-      lastSyncContent,
-      activePageId: app.activePage
-    })
+      // Detect external file renames before matching by name so renamed pages preserve their ID and active state
+      const detectedRenames = detectExternalRenames({
+        pages,
+        files,
+        lastSyncContent,
+        activePageId: app.activePage
+      })
 
-    for (const { page, file, oldSyncKey, newSyncKey, sanitizedName } of detectedRenames) {
-      clearSyncDebounce(oldSyncKey)
+      for (const { page, oldSyncKey, newSyncKey, sanitizedName } of detectedRenames) {
+        clearSyncDebounce(oldSyncKey)
+        clearSyncDebounce(newSyncKey)
 
-      lastSyncContent.delete(oldSyncKey)
-      lastSyncContent.set(newSyncKey, file.content)
-      page.name = sanitizedName
-      renamedPageNames.set(page.id, sanitizedName)
-      modified = true
-    }
+        const prevCached = lastSyncContent.get(oldSyncKey)
+        lastSyncContent.delete(oldSyncKey)
 
-    // 1. Sync files -> local storage pages
-    const seenDiskSyncKeys = new Set()
+        if (prevCached !== undefined) {
+          lastSyncContent.set(newSyncKey, prevCached)
+        }
 
-    for (const file of files) {
-      const pageName = file.name
-      const fileContent = file.content
-      const sanitizedName = sanitizePageName(pageName, 'Untitled')
-      const syncKey = getSyncKey(sanitizedName)
-
-      if (seenDiskSyncKeys.has(syncKey)) {
-        continue
-      }
-      seenDiskSyncKeys.add(syncKey)
-
-      const localPage = pages.find((p) => getSyncKey(p.name) === syncKey)
-
-      if (
-        localPage &&
-        localPage.name !== sanitizedName &&
-        getSafeFilename(localPage.name) !== getSafeFilename(sanitizedName)
-      ) {
-        localPage.name = sanitizedName
-        renamedPageNames.set(localPage.id, sanitizedName)
+        page.name = sanitizedName
+        renamedPageNames.set(page.id, sanitizedName)
         modified = true
       }
 
-      // Prompt user if file already exists in sync folder and is different from local page content on sync initialisation
-      if (localPage && !lastSyncContent.has(syncKey)) {
-        if (localPage.data !== fileContent) {
-          const resolution = await askSyncResolution(pageName)
+      // 1. Sync files -> local storage pages
+      const seenDiskSyncKeys = new Set()
 
-          if (resolution === 'overwrite') {
-            localPage.data = fileContent
-            updatedPageData.set(localPage.id, fileContent)
-            modified = true
-            lastSyncContent.set(syncKey, fileContent)
-          } else {
-            // Keep local: write local content to sync dir
-            debouncedSavePageState.flush()
-            const latestPage = (store.get('pages') || []).find((p) => p.id === localPage.id) || localPage
-            const localData = latestPage.data || ''
+      for (const file of files) {
+        const pageName = file.name
+        const fileContent = file.content
+        const sanitizedName = sanitizePageName(pageName, 'Untitled')
+        const syncKey = getSyncKey(sanitizedName)
 
-            lastSyncContent.set(syncKey, localData)
+        if (seenDiskSyncKeys.has(syncKey)) {
+          continue
+        }
+        seenDiskSyncKeys.add(syncKey)
 
-            await numara.writeSyncFile(dirPath, getSafeFilename(latestPage.name), localData)
+        const localPage = pages.find((p) => getSyncKey(p.name) === syncKey)
+
+        if (
+          localPage &&
+          localPage.name !== sanitizedName &&
+          getSafeFilename(localPage.name) !== getSafeFilename(sanitizedName)
+        ) {
+          localPage.name = sanitizedName
+          renamedPageNames.set(localPage.id, sanitizedName)
+          modified = true
+        }
+
+        // Prompt user if file already exists in sync folder and is different from local page content on sync initialisation
+        if (localPage && !lastSyncContent.has(syncKey)) {
+          if (localPage.data !== fileContent) {
+            const resolution = await askSyncResolution(pageName)
+            clearSyncDebounce(syncKey)
+
+            if (resolution === 'overwrite') {
+              localPage.data = fileContent
+              updatedPageData.set(localPage.id, fileContent)
+              modified = true
+              lastSyncContent.set(syncKey, fileContent)
+            } else {
+              // Keep local: write local content to sync dir
+              debouncedSavePageState.flush()
+              const latestPage = (store.get('pages') || []).find((p) => p.id === localPage.id) || localPage
+              const localData = latestPage.data || ''
+
+              lastSyncContent.set(syncKey, localData)
+
+              await numara.writeSyncFile(dirPath, getSafeFilename(latestPage.name), localData)
+            }
+
+            processedPageIds.add(localPage.id)
+            continue
           }
+        }
 
+        // Skip importing if the file content on disk hasn't changed since our last write/read
+        if (localPage && lastSyncContent.has(syncKey) && lastSyncContent.get(syncKey) === fileContent) {
           processedPageIds.add(localPage.id)
           continue
         }
-      }
 
-      // Skip importing if the file content on disk hasn't changed since our last write/read
-      if (localPage && lastSyncContent.has(syncKey) && lastSyncContent.get(syncKey) === fileContent) {
-        processedPageIds.add(localPage.id)
-        continue
-      }
+        // Cancel any pending local write before accepting external content
+        clearSyncDebounce(syncKey)
 
-      // Update the cache with the new content
-      lastSyncContent.set(syncKey, fileContent)
+        // Update the cache with the new content
+        lastSyncContent.set(syncKey, fileContent)
 
-      if (localPage) {
-        processedPageIds.add(localPage.id)
-        if (localPage.data !== fileContent) {
-          localPage.data = fileContent
-          updatedPageData.set(localPage.id, fileContent)
+        if (localPage) {
+          processedPageIds.add(localPage.id)
+          if (localPage.data !== fileContent) {
+            localPage.data = fileContent
+            updatedPageData.set(localPage.id, fileContent)
+            modified = true
+          }
+        } else {
+          // Create new page in local storage from the file
+          const newPageId = generatePageId()
+
+          const newPageObj = {
+            id: newPageId,
+            name: sanitizedName,
+            data: fileContent,
+            folds: [],
+            cursor: { line: 0, ch: 0 }
+          }
+          pages.push(newPageObj)
+          addedPages.push(newPageObj)
+          processedPageIds.add(newPageId)
           modified = true
         }
-      } else {
-        // Create new page in local storage from the file
-        const newPageId = generatePageId()
-
-        const newPageObj = {
-          id: newPageId,
-          name: sanitizedName,
-          data: fileContent,
-          folds: [],
-          cursor: { line: 0, ch: 0 }
-        }
-        pages.push(newPageObj)
-        addedPages.push(newPageObj)
-        processedPageIds.add(newPageId)
-        modified = true
       }
-    }
 
-    // 2. Sync local storage pages -> files (write local pages that don't exist in folder yet, or remove externally deleted pages)
-    let activePageDeleted = false
+      // 2. Sync local storage pages -> files (write local pages that don't exist in folder yet, or remove externally deleted pages)
+      let activePageDeleted = false
 
-    for (let i = pages.length - 1; i >= 0; i--) {
-      const page = pages[i]
+      for (let i = pages.length - 1; i >= 0; i--) {
+        const page = pages[i]
 
-      if (!processedPageIds.has(page.id)) {
-        const safeName = getSafeFilename(page.name)
-        const syncKey = getSyncKey(page.name)
+        if (!processedPageIds.has(page.id)) {
+          const safeName = getSafeFilename(page.name)
+          const syncKey = getSyncKey(page.name)
 
-        if (lastSyncContent.has(syncKey)) {
-          lastSyncContent.delete(syncKey)
-          pages.splice(i, 1)
-          deletedPageIds.add(page.id)
-          modified = true
+          if (lastSyncContent.has(syncKey)) {
+            clearSyncDebounce(syncKey)
+            lastSyncContent.delete(syncKey)
+            pages.splice(i, 1)
+            deletedPageIds.add(page.id)
+            modified = true
 
-          if (page.id === app.activePage) {
-            activePageDeleted = true
+            if (page.id === app.activePage) {
+              activePageDeleted = true
+            }
+
+            continue
           }
 
-          continue
-        }
+          const content = page.data || ''
+          const previousContent = lastSyncContent.get(syncKey)
 
-        const content = page.data || ''
-        const previousContent = lastSyncContent.get(syncKey)
-
-        try {
-          lastSyncContent.set(syncKey, content)
-
-          await numara.writeSyncFile(dirPath, safeName, content)
-        } catch (error) {
-          restoreSyncContent(syncKey, previousContent)
-
-          console.error(`Error writing local page ${page.name} to sync dir:`, error)
-        }
-      }
-    }
-
-    if (modified) {
-      if (activePageDeleted || updatedPageData.has(app.activePage) || renamedPageNames.has(app.activePage)) {
-        debouncedSavePageState.cancel?.()
-      } else {
-        debouncedSavePageState.flush()
-      }
-
-      for (const id of deletedPageIds) {
-        app.pageHistory?.delete(id)
-        app.pageAnswers?.delete(id)
-      }
-
-      const latestStoredPages = store.get('pages')
-      const basePages = Array.isArray(latestStoredPages) ? latestStoredPages : pages
-      const mergedPages = basePages.filter((p) => !deletedPageIds.has(p.id))
-
-      for (const page of mergedPages) {
-        if (renamedPageNames.has(page.id)) {
-          page.name = renamedPageNames.get(page.id)
-        }
-
-        if (updatedPageData.has(page.id)) {
-          page.data = updatedPageData.get(page.id)
-
-          if (page.id !== app.activePage) {
-            app.pageHistory?.delete(page.id)
-            app.pageAnswers?.delete(page.id)
-          }
-        }
-      }
-
-      for (const added of addedPages) {
-        if (!mergedPages.some((p) => p.id === added.id)) {
-          mergedPages.push(added)
-        }
-      }
-
-      store.set('pages', mergedPages)
-
-      if (!app.activePage && !activePageDeleted) {
-        // Pre-initializePages startup sync: initializePages() will load and calculate the initial page.
-      } else if (mergedPages.length === 0) {
-        app.activePage = null
-        defaultPage()
-      } else if (activePageDeleted) {
-        app.activePage = null
-        loadPage(mergedPages[0].id)
-      } else {
-        if (renamedPageNames.has(app.activePage)) {
-          updatePageName(renamedPageNames.get(app.activePage), app.activePage)
-        }
-
-        if (updatedPageData.has(app.activePage)) {
-          const prevCursor = cm.getCursor()
-          const activePageObj = mergedPages.find((p) => p.id === app.activePage)
-
-          app.loadingPage = true
           try {
-            cm.setValue(updatedPageData.get(app.activePage))
+            lastSyncContent.set(syncKey, content)
 
-            if (Array.isArray(activePageObj?.folds)) {
-              for (const fold of activePageObj.folds) {
-                if (typeof fold.from === 'number' && fold.from < cm.lineCount()) {
-                  cm.foldCode({ line: fold.from, ch: 0 }, null, 'fold')
+            await numara.writeSyncFile(dirPath, safeName, content)
+          } catch (error) {
+            restoreSyncContent(syncKey, previousContent)
+
+            console.error(`Error writing local page ${page.name} to sync dir:`, error)
+          }
+        }
+      }
+
+      if (modified) {
+        if (activePageDeleted || updatedPageData.has(app.activePage) || renamedPageNames.has(app.activePage)) {
+          debouncedSavePageState.cancel?.()
+        } else {
+          debouncedSavePageState.flush()
+        }
+
+        for (const id of deletedPageIds) {
+          app.pageHistory?.delete(id)
+          app.pageAnswers?.delete(id)
+        }
+
+        const latestStoredPages = store.get('pages')
+        const basePages = Array.isArray(latestStoredPages) ? latestStoredPages : pages
+        const mergedPages = basePages.filter((p) => !deletedPageIds.has(p.id))
+
+        for (const page of mergedPages) {
+          if (renamedPageNames.has(page.id)) {
+            page.name = renamedPageNames.get(page.id)
+          }
+
+          if (updatedPageData.has(page.id)) {
+            page.data = updatedPageData.get(page.id)
+
+            if (page.id !== app.activePage) {
+              app.pageHistory?.delete(page.id)
+              app.pageAnswers?.delete(page.id)
+            }
+          }
+        }
+
+        for (const added of addedPages) {
+          if (!mergedPages.some((p) => p.id === added.id)) {
+            mergedPages.push(added)
+          }
+        }
+
+        store.set('pages', mergedPages)
+
+        if (!app.activePage && !activePageDeleted) {
+          // Pre-initializePages startup sync: initializePages() will load and calculate the initial page.
+        } else if (mergedPages.length === 0) {
+          app.activePage = null
+          defaultPage()
+        } else if (activePageDeleted) {
+          app.activePage = null
+          loadPage(mergedPages[0].id)
+        } else {
+          if (renamedPageNames.has(app.activePage)) {
+            updatePageName(renamedPageNames.get(app.activePage), app.activePage)
+          }
+
+          if (updatedPageData.has(app.activePage)) {
+            const prevCursor = cm.getCursor()
+            const activePageObj = mergedPages.find((p) => p.id === app.activePage)
+
+            app.loadingPage = true
+            try {
+              cm.setValue(updatedPageData.get(app.activePage))
+
+              if (Array.isArray(activePageObj?.folds)) {
+                for (const fold of activePageObj.folds) {
+                  if (typeof fold.from === 'number' && fold.from < cm.lineCount()) {
+                    cm.foldCode({ line: fold.from, ch: 0 }, null, 'fold')
+                  }
                 }
               }
-            }
 
-            if (prevCursor) {
-              const clampedLine = Math.min(prevCursor.line, Math.max(0, cm.lineCount() - 1))
-              cm.setCursor({ line: clampedLine, ch: prevCursor.ch })
+              if (prevCursor) {
+                const clampedLine = Math.min(prevCursor.line, Math.max(0, cm.lineCount() - 1))
+                cm.setCursor({ line: clampedLine, ch: prevCursor.ch })
+              }
+            } finally {
+              app.loadingPage = false
             }
-          } finally {
-            app.loadingPage = false
           }
-        }
 
-        populatePages()
-        calculate()
+          populatePages()
+          calculate()
+        }
       }
-    }
+    })
   } catch (error) {
     console.error('Error triggering folder sync:', error)
     await checkSyncDir()
@@ -511,21 +531,23 @@ export async function triggerFolderSync() {
  * @param {() => void} [extraRollback] Optional additional cache rollback step on failure.
  */
 async function runSyncFileOp(syncKey, errorLabel, operation, extraRollback) {
-  if (!isSyncActive()) return
+  return enqueueSync(async () => {
+    if (!isSyncActive()) return
 
-  clearSyncDebounce(syncKey)
+    clearSyncDebounce(syncKey)
 
-  const previousContent = lastSyncContent.get(syncKey)
+    const previousContent = lastSyncContent.get(syncKey)
 
-  try {
-    await operation(app.settings.syncDir, previousContent)
-  } catch (error) {
-    extraRollback?.()
-    restoreSyncContent(syncKey, previousContent)
+    try {
+      await operation(app.settings.syncDir, previousContent)
+    } catch (error) {
+      extraRollback?.()
+      restoreSyncContent(syncKey, previousContent)
 
-    console.error(`Error ${errorLabel}:`, error)
-    await checkSyncDir()
-  }
+      console.error(`Error ${errorLabel}:`, error)
+      await checkSyncDir()
+    }
+  })
 }
 
 /**
@@ -560,6 +582,7 @@ async function syncPageRename(oldName, newName) {
     async (dirPath, previousContent) => {
       const content = previousContent ?? ''
 
+      clearSyncDebounce(newSyncKey)
       lastSyncContent.delete(oldSyncKey)
       lastSyncContent.set(newSyncKey, content)
 
@@ -567,7 +590,10 @@ async function syncPageRename(oldName, newName) {
       const page = (store.get('pages') || []).find((p) => getSyncKey(p.name) === newSyncKey)
 
       if (!renamed || (page && (page.data || '') !== content)) {
-        await syncPageSave(newName, page?.data ?? content)
+        const nextContent = page?.data ?? content
+
+        lastSyncContent.set(newSyncKey, nextContent)
+        await numara.writeSyncFile(dirPath, getSafeFilename(newName), nextContent)
       }
     },
     () => lastSyncContent.delete(newSyncKey)

@@ -6,8 +6,8 @@ import {
   PAGE_OBJECT_SYMBOL
 } from './constants.js'
 import { calcState, currencyFormatRegex, math } from './mathInstance.js'
-import { transformOutsideStrings } from './preprocessor.js'
-import { escapeHTML, getNumberFormat } from './utils.js'
+import { normalizeMixedNumberToken, transformOutsideStrings } from './preprocessor.js'
+import { escapeHTML, getNumberFormat, isCommaDecimal } from './utils.js'
 
 const numberFormatCache = new Map()
 const clampPrecision = (p) => Math.min(Math.max(0, Number.isFinite(+p) ? Math.trunc(+p) : 0), 100)
@@ -75,6 +75,28 @@ export function stripAnswer(answer) {
     : answer
 }
 
+function parseMixedLocaleNumber(str, settings) {
+  const trimmed = str.trim()
+
+  if (!trimmed) {
+    return NaN
+  }
+
+  const sign = trimmed.startsWith('-') || trimmed.startsWith('+') ? trimmed[0] : ''
+  const unsigned = sign ? trimmed.slice(1) : trimmed
+  const eIndex = unsigned.search(/e[+-]?\d+$/i)
+  const mantissa = eIndex >= 0 ? unsigned.slice(0, eIndex) : unsigned
+  const exponent = eIndex >= 0 ? unsigned.slice(eIndex) : ''
+
+  try {
+    const normalized = normalizeMixedNumberToken(mantissa, isCommaDecimal(settings), exponent.length > 0)
+
+    return Number(`${sign}${normalized}${exponent}`)
+  } catch {
+    return NaN
+  }
+}
+
 /**
  * Parses a localized number string into a standard JavaScript float.
  * @param {string} str Localized numeric string.
@@ -84,6 +106,10 @@ export function stripAnswer(answer) {
 export function parseLocaleNumber(str, settings = calcState.settings) {
   if (typeof str !== 'string') {
     return NaN
+  }
+
+  if (settings?.mixedInput) {
+    return parseMixedLocaleNumber(str, settings)
   }
 
   const { group, decimal } = getNumberFormat(settings)
@@ -309,19 +335,33 @@ export function formatAnswer(answer, useGrouping, settings = calcState.settings,
       return `${val < 0n ? '-' : ''}${prefix}${(val < 0n ? -val : val).toString(base)}`
     }
 
+    const convertFractionsForBase = (val) => {
+      if (math.isFraction(val)) {
+        return val.d === 1n ? math.bignumber((val.s * val.n).toString()) : Number(val.valueOf())
+      }
+
+      if (val?.isUnit && math.isFraction(val.value)) {
+        const cloned = val.clone()
+        cloned.value = convertFractionsForBase(val.value)
+        return cloned
+      }
+
+      if (Array.isArray(val) || (val?.isMatrix && typeof val.map === 'function')) {
+        return val.map(convertFractionsForBase)
+      }
+
+      return val
+    }
+
     if (typeof answer === 'bigint') {
       return formatBigIntBase(answer)
     }
 
-    const formattedBase = math.format(answer, (value) => {
+    const preparedAnswer = convertFractionsForBase(answer)
+
+    const formattedBase = math.format(preparedAnswer, (value) => {
       if (typeof value === 'bigint') {
         return formatBigIntBase(value)
-      }
-
-      if (math.isFraction(value)) {
-        const numVal = value.d === 1n ? math.bignumber((value.s * value.n).toString()) : Number(value.valueOf())
-
-        return math.format(numVal, { notation })
       }
 
       return math.format(value, { notation })

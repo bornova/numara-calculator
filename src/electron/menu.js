@@ -3,7 +3,7 @@ import log from 'electron-log'
 import * as path from 'node:path'
 
 import { config, isMac, isWin } from './config.js'
-import { isValidDirectory } from './syncWatcher.js'
+import { getAuthorizedSyncDir } from './syncWatcher.js'
 import { getWindow, openMainLog, sendToWindow, setAppQuitting, showAndFocusWindow } from './window.js'
 
 let tray = null
@@ -175,8 +175,10 @@ export function setupContextMenus() {
       {
         label: 'Open folder',
         click: () => {
-          if (isValidDirectory(dirPath)) {
-            shell.openPath(dirPath)
+          const authorizedDir = getAuthorizedSyncDir(dirPath)
+
+          if (authorizedDir) {
+            shell.openPath(authorizedDir)
           }
         }
       }

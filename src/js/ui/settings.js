@@ -3,9 +3,8 @@ import UIkit from 'uikit'
 import { calculate, clearEvaluationCache } from '../calc/calcManager.js'
 import { getRates } from '../calc/currencies.js'
 import { syncOutputHeights } from '../calc/outputRenderer.js'
-import { reapplyMainThreadUdu } from '../calc/userDefined.js'
 import { refreshCurrencyState } from '../core/mathInstance.js'
-import { isCommaDecimal } from '../core/utils.js'
+import { escapeHTML, usesSemicolonArgSep } from '../core/utils.js'
 import { dom } from '../dom.js'
 import { cm, getJsEditors } from '../editor/index.js'
 import { clearSyncCache, triggerFolderSync, updateSyncUiState } from '../pages/sync.js'
@@ -48,7 +47,7 @@ function checkMods(key) {
 /** Configures warnings by checking a condition mapped to a dom component. */
 function checkWarnings() {
   dom.bigNumWarn.style.display = app.settings.numericOutput === 'BigNumber' ? 'inline-flex' : 'none'
-  dom.localeWarn.style.display = isCommaDecimal(app.settings) ? 'inline-flex' : 'none'
+  dom.localeWarn.style.display = usesSemicolonArgSep(app.settings) ? 'inline-flex' : 'none'
 }
 
 /**
@@ -130,10 +129,18 @@ function setupSettingsEvents() {
   })
 
   dom.localeWarn.addEventListener('click', () => {
-    showError(
-      'Caution: Semicolon argument separator',
-      `When ${app.settings.numberFormat} format is selected, comma (,) is used as the decimal separator. Therefore, you must use semicolon (;) as the argument separator in all applicable functions. Ex. sum(1;3) // 4`
-    )
+    if (app.settings.mixedInput) {
+      showError(
+        'Caution: Mixed input format (Experimental)',
+        `Mixed input format is experimental. Because comma (,) can be used as a decimal separator, you must use semicolon (;) as the argument separator in all applicable functions. Ex. sum(1;3) // 4<br><br>Ambiguous 3-digit values like 1,234 or 1.234 are resolved using your selected Number format (${escapeHTML(app.settings.numberFormat)}), which may differ from the source format.`,
+        true
+      )
+    } else {
+      showError(
+        'Caution: Semicolon argument separator',
+        `When ${app.settings.numberFormat} format is selected, comma (,) is used as the decimal separator. Therefore, you must use semicolon (;) as the argument separator in all applicable functions. Ex. sum(1;3) // 4`
+      )
+    }
   })
 
   RANGE_KEYS.forEach((key) => {
@@ -389,9 +396,7 @@ export const settings = {
 
     await settings.setTheme()
     if (app.colors) colors.apply()
-    if (refreshCurrencyState(app.currencies, app.settings.currency)) {
-      reapplyMainThreadUdu()
-    }
+    refreshCurrencyState(app.currencies, app.settings.currency)
 
     if (isElectron) {
       numara.setTheme(app.settings.theme)

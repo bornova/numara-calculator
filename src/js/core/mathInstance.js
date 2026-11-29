@@ -188,7 +188,7 @@ export function refreshCurrencyState(currencies, useRates = Boolean(calcState.se
         ? isAsciiLettersOnly
           ? '(?![\\p{L}\\p{M}\\d_$])'
           : '(?![\\p{L}\\p{M}_$])'
-        : hasDollar
+        : hasDollar || symbol.endsWith('/')
           ? '(?![\\p{L}\\p{M}_$])'
           : ''
 
@@ -203,7 +203,7 @@ export function refreshCurrencyState(currencies, useRates = Boolean(calcState.se
     ? new RegExp(`(${numPattern})|(${symbolUnion})(?:[ \\t]*(${numPattern})|(-(?:${numPattern})))?`, 'gu')
     : null
   currencyFormatRegex = codes.length
-    ? new RegExp(`(?<!\\/)(?:(-?\\d+)\\/1|(${formattedNumPattern}))\\s*\\b(${escapedCodes})\\b`, 'gi')
+    ? new RegExp(`(?<![\\/\\d])(?:(-?\\d+)\\/1|(${formattedNumPattern}))\\s*\\b(${escapedCodes})\\b`, 'gi')
     : null
 
   return true
