@@ -6,7 +6,7 @@ import { build as esbuild } from 'esbuild'
 import { create, all } from 'mathjs'
 import { areBoundsEqual, isBoundsOnScreen, resolveWindowBounds } from '../src/electron/bounds.js'
 import { INTERNAL_SCOPE_KEYS, isInternalScopeKey } from '../src/js/core/constants.js'
-import { runCalculation, applyUdfu } from '../src/js/core/evaluator.js'
+import { runCalculation, applyUdfu, validateUdu } from '../src/js/core/evaluator.js'
 import { formatAnswer, parseLocaleNumber, parseStrictLocaleNumber } from '../src/js/core/formatter.js'
 import { stripComments } from '../src/js/core/preprocessor.js'
 import {
@@ -16,7 +16,16 @@ import {
   formatUdfPreview,
   validateUdfParams
 } from '../src/js/core/udfu.js'
-import { debounce, escapeHTML, escapeRegExp, getSafeFilename, isCommaDecimal } from '../src/js/core/utils.js'
+import {
+  debounce,
+  escapeHTML,
+  escapeRegExp,
+  getNumberFormat,
+  getSafeFilename,
+  isCommaDecimal,
+  isMixedInput,
+  usesSemicolonArgSep
+} from '../src/js/core/utils.js'
 import { dom, resetDomCache } from '../src/js/dom.js'
 import { currencyCodeTokens, refreshCurrencyTokens } from '../src/js/editor/constants.js'
 import { getSelectionLineRange, updateSelectionStats } from '../src/js/editor/stats.js'
@@ -728,6 +737,80 @@ describe('Numara Calculation Engine vs Math.js', function () {
       assert.strictEqual(parseLocaleNumber('1 500,25', spaceCommaSettings), 1500.25)
       assert.ok(Number.isNaN(parseLocaleNumber('10 km', euroSettings)))
       assert.ok(Number.isNaN(parseLocaleNumber('2026-11-03', euroSettings)))
+
+      const mixedPeriodSettings = { ...defaultSettings, numberFormat: '1,234.56', mixedInput: true }
+      const mixedCommaSettings = { ...defaultSettings, numberFormat: '1.234,56', mixedInput: true }
+      assert.strictEqual(parseLocaleNumber('1,234.56', mixedPeriodSettings), 1234.56)
+      assert.strictEqual(parseLocaleNumber('1.234,56', mixedPeriodSettings), 1234.56)
+      assert.strictEqual(parseLocaleNumber('1 234,56', mixedPeriodSettings), 1234.56)
+      assert.strictEqual(parseLocaleNumber('1 234.56', mixedPeriodSettings), 1234.56)
+      assert.strictEqual(parseLocaleNumber('1,234', mixedPeriodSettings), 1234)
+      assert.strictEqual(parseLocaleNumber('1.234', mixedPeriodSettings), 1.234)
+      assert.strictEqual(parseLocaleNumber('1,234', mixedCommaSettings), 1.234)
+      assert.strictEqual(parseLocaleNumber('1.234', mixedCommaSettings), 1234)
+      assert.strictEqual(parseLocaleNumber('-1 234,5e2', mixedPeriodSettings), -123450)
+      assert.strictEqual(parseStrictLocaleNumber('-1.234,5e2', mixedPeriodSettings), -123450)
+      assert.strictEqual(parseLocaleNumber('1.234e-5', mixedCommaSettings), 0.00001234)
+      assert.strictEqual(parseLocaleNumber('1,234e-5', mixedPeriodSettings), 0.00001234)
+      assert.strictEqual(parseStrictLocaleNumber('1.234e5', mixedCommaSettings), 123400)
+      assert.strictEqual(parseStrictLocaleNumber('1,234e5', mixedPeriodSettings), 123400)
+      assert.strictEqual(parseLocaleNumber('1.', mixedPeriodSettings), 1)
+      assert.strictEqual(parseLocaleNumber('1.', mixedCommaSettings), 1)
+      assert.ok(Number.isNaN(parseLocaleNumber('1..', mixedPeriodSettings)))
+      assert.ok(Number.isNaN(parseLocaleNumber('.', mixedPeriodSettings)))
+      assert.strictEqual(parseStrictLocaleNumber('1,234', { numberFormat: '1 234,56', mixedInput: true }), 1.234)
+      assert.strictEqual(parseStrictLocaleNumber('-1,5e-6', { numberFormat: '1 234,56', mixedInput: true }), -1.5e-6)
+      assert.ok(Number.isNaN(parseStrictLocaleNumber('1.23,45', mixedPeriodSettings)))
+      assert.ok(Number.isNaN(parseStrictLocaleNumber('01 234', mixedPeriodSettings)))
+
+      for (const fmt of ['1,234.56', '1.234,56', '1 234.56', '1 234,56']) {
+        assert.strictEqual(isMixedInput({ numberFormat: fmt, mixedInput: false }), false)
+        assert.strictEqual(isMixedInput({ numberFormat: fmt, mixedInput: true }), true)
+        assert.strictEqual(usesSemicolonArgSep({ numberFormat: fmt, mixedInput: true }), true)
+        assert.strictEqual(getNumberFormat({ numberFormat: fmt, mixedInput: true }).argSep, ';')
+      }
+      assert.strictEqual(usesSemicolonArgSep({ numberFormat: '1,234.56', mixedInput: false }), false)
+      assert.strictEqual(usesSemicolonArgSep({ numberFormat: '1 234.56', mixedInput: false }), false)
+      assert.strictEqual(usesSemicolonArgSep({ numberFormat: '1.234,56', mixedInput: false }), true)
+      assert.strictEqual(usesSemicolonArgSep({ numberFormat: '1 234,56', mixedInput: false }), true)
+    })
+
+    it('should invalidate evaluation cache when mixedInput is toggled and support currencies in mixed mode', () => {
+      const pageId = 'test-mixed-cache-invalidation'
+      const strictRes = runCalculation({
+        activePage: pageId,
+        lines: ['1.234,56 + 1,234.56'],
+        settings: { ...defaultSettings, numberFormat: '1,234.56', mixedInput: false },
+        currencies: mockCurrencies
+      })
+      assert.strictEqual(strictRes.errorLines.length, 1)
+
+      const mixedRes = runCalculation({
+        activePage: pageId,
+        lines: ['1.234,56 + 1,234.56'],
+        settings: { ...defaultSettings, numberFormat: '1,234.56', mixedInput: true, copyThouSep: true },
+        currencies: mockCurrencies
+      })
+      assert.strictEqual(mixedRes.errorLines.length, 0)
+      assert.strictEqual(extractAnswer(mixedRes.answers[0]).answer, '2,469.12')
+
+      const currDotRes = runCalculation({
+        activePage: 'test-mixed-currency-dot',
+        lines: ['$1,234.56 + $1.234,56'],
+        settings: { ...defaultSettings, numberFormat: '1,234.56', mixedInput: true, thouSep: true, copyThouSep: true },
+        currencies: mockCurrencies
+      })
+      assert.strictEqual(currDotRes.errorLines.length, 0)
+      assert.strictEqual(extractAnswer(currDotRes.answers[0]).answer, '$2,469.12')
+
+      const currCommaRes = runCalculation({
+        activePage: 'test-mixed-currency-comma',
+        lines: ['€1 234,56 + €1,234.56'],
+        settings: { ...defaultSettings, numberFormat: '1.234,56', mixedInput: true, thouSep: true, copyThouSep: true },
+        currencies: mockCurrencies
+      })
+      assert.strictEqual(currCommaRes.errorLines.length, 0)
+      assert.strictEqual(extractAnswer(currCommaRes.answers[0]).answer, '€2.469,12')
     })
 
     it('should respect copyThouSep when formatting data-answer vs displayed text', () => {
@@ -2396,6 +2479,205 @@ describe('Module Graph & Lazy DOM Architecture', () => {
         assert.strictEqual(store.get('udfItems')?.[0]?.params, '')
         assert.match(store.get('udf') || '', /function f\(x = 1\)/)
       })
+    })
+
+    it('preserves store cache and legacy root keys when localStorage quota fails during migration or writes', () => {
+      withMockLocalStorage((storage) => {
+        storage.set('numara', JSON.stringify({ existing: 'keep' }))
+        assert.strictEqual(store.get('existing'), 'keep')
+
+        let failQuota = true
+        const baseSetItem = globalThis.localStorage.setItem
+        globalThis.localStorage.setItem = (k, v) => {
+          if (failQuota && k === 'numara') {
+            throw new Error('QuotaExceededError')
+          }
+
+          return baseSetItem(k, v)
+        }
+
+        storage.set('pages', JSON.stringify([{ id: 'p1', name: 'Page 1', data: '1+1' }]))
+        assert.strictEqual(store.set('extra', { v: 1 }), false)
+        assert.strictEqual(store.get('extra'), null)
+
+        migrateStorageAndPages()
+        assert.strictEqual(storage.has('pages'), true)
+        assert.strictEqual(store.get('pages'), null)
+
+        store.remove('existing')
+        assert.strictEqual(store.get('existing'), 'keep')
+
+        failQuota = false
+        migrateStorageAndPages()
+        assert.strictEqual(storage.has('pages'), false)
+        assert.strictEqual(store.get('pages')?.[0]?.name, 'Page 1')
+      })
+    })
+
+    it('removes main-thread UDU execution, supports validateUdu, and guards allowEval:false in parseLegacyUdf', () => {
+      const userDefinedSrc = fs.readFileSync(path.join(process.cwd(), 'src/js/calc/userDefined.js'), 'utf8')
+      assert.strictEqual(/\bapplyUdfuToMath\b/.test(userDefinedSrc), false)
+      assert.strictEqual(/\bparseLegacyUdu\b/.test(userDefinedSrc), false)
+      assert.strictEqual(/\breapplyMainThreadUdu\b/.test(userDefinedSrc), false)
+
+      let getterRan = false
+      Object.defineProperty(globalThis, '__probeGetterFlag', {
+        configurable: true,
+        set: (v) => {
+          getterRan = v
+        }
+      })
+      try {
+        const safeParsed = parseLegacyUdf(
+          'get x() { globalThis.__probeGetterFlag = true; return 1 }',
+          undefined,
+          undefined,
+          {
+            allowEval: false
+          }
+        )
+        assert.deepStrictEqual(safeParsed, [])
+        assert.strictEqual(getterRan, false)
+      } finally {
+        delete globalThis.__probeGetterFlag
+      }
+
+      const uduResult = validateUdu(
+        'mywidget: { definition: "2 m", aliases: ["mw"], prefixes: "none" }',
+        mockCurrencies,
+        true
+      )
+      assert.ok(uduResult.keys.includes('mywidget') && uduResult.keys.includes('mw'))
+      assert.deepStrictEqual(uduResult.items, [
+        { name: 'mywidget', definition: '2 m', prefixes: 'none', aliases: 'mw' }
+      ])
+      validateUdu('', mockCurrencies, true)
+    })
+
+    it('preserves arguments and this in legacy method-shorthand UDFs', () => {
+      const sourceParsed = parseLegacyUdf(
+        'sumAll() { let s = 0; for (let i = 0; i < arguments.length; i++) s += arguments[i]; return s }'
+      )
+      assert.strictEqual(sourceParsed[0].params, '')
+      assert.match(sourceParsed[0].body, /^function sumAll\(\)/)
+
+      const fallbackParsed = parseLegacyUdf(
+        'get _k() { return 1 }, sumFallback() { let s = 0; for (let i = 0; i < arguments.length; i++) s += arguments[i]; return s }'
+      )
+      const fallbackItem = fallbackParsed.find((item) => item.name === 'sumFallback')
+      assert.ok(fallbackItem)
+      assert.strictEqual(fallbackItem.params, '')
+      assert.match(fallbackItem.body, /^function sumFallback\(\)/)
+
+      applyUdfu(true, compileUdfItems([...sourceParsed, fallbackItem]))
+      const res = runCalculation({
+        activePage: 'test-method-shorthand-arguments',
+        lines: ['sumAll(1, 2, 3, 4)', 'sumFallback(10, 20, 30)'],
+        settings: defaultSettings,
+        currencies: mockCurrencies
+      })
+      assert.deepStrictEqual(
+        res.answers.map((h) => extractAnswer(h).answer),
+        ['10', '60']
+      )
+      applyUdfu(true, '')
+    })
+
+    it('fixes S/ currency hijacking, Fraction multi-digit denominators, Fraction base notation, Array/BigInt continuation, keyword shadowing, and cache aliasing', () => {
+      const sRes = runCalculation({
+        activePage: 'test-s-slash-preservation',
+        lines: ['10 S/m', '10 S/2', 'S = 100', 'S/2', 'x = 4', 'S/x'],
+        settings: defaultSettings,
+        currencies: mockCurrencies
+      })
+      assert.deepStrictEqual(
+        sRes.answers.map((h) => extractAnswer(h).answer),
+        ['10 S / m', '5 S', '100', '50', '4', '25']
+      )
+
+      const fracCurrRes = runCalculation({
+        activePage: 'test-fraction-currency-denom',
+        lines: ['1/10 USD', '5/23 EUR', '10/1 USD'],
+        settings: { ...defaultSettings, numericOutput: 'Fraction' },
+        currencies: mockCurrencies
+      })
+      assert.deepStrictEqual(
+        fracCurrRes.answers.map((h) => extractAnswer(h).answer),
+        ['1/10 USD', '5/23 EUR', '$10.00']
+      )
+
+      const fracBaseRes = runCalculation({
+        activePage: 'test-fraction-base-notation',
+        lines: ['255', '-16', '[10, 255]'],
+        settings: { ...defaultSettings, numericOutput: 'Fraction', notation: 'hex' },
+        currencies: mockCurrencies
+      })
+      assert.deepStrictEqual(
+        fracBaseRes.answers.map((h) => extractAnswer(h).answer),
+        ['0xff', '-0x10', '[0xa, 0xff]']
+      )
+
+      const contRes = runCalculation({
+        activePage: 'test-array-bigint-continuation',
+        lines: ['[1, 2, 3]', '* 2', '[5]', '* 2', 'bigint("9007199254740993")', '+ bigint(1)'],
+        settings: { ...defaultSettings, matrixType: 'Array', contPrevLine: true },
+        currencies: mockCurrencies
+      })
+      assert.strictEqual(contRes.errorLines.length, 0)
+      assert.deepStrictEqual(
+        contRes.answers.map((h) => extractAnswer(h).answer),
+        ['[1, 2, 3]', '[2, 4, 6]', '[5]', '[10]', '9007199254740993', '9007199254740994']
+      )
+
+      const kwRes = runCalculation({
+        activePage: 'test-keyword-user-var-shadow',
+        lines: ['10', '20', 'total = 5', '50% of total', 'total + avg'],
+        settings: defaultSettings,
+        currencies: mockCurrencies
+      })
+      assert.deepStrictEqual(
+        kwRes.answers.map((h) => extractAnswer(h).answer),
+        ['10', '20', '5', '2.5', '20']
+      )
+
+      const aliasFresh = runCalculation({
+        activePage: 'test-cache-mutable-alias',
+        lines: ['a = [1, 2]', 'b = a', 'b[1] = 99', 'a'],
+        settings: defaultSettings,
+        currencies: mockCurrencies
+      })
+      assert.strictEqual(extractAnswer(aliasFresh.answers[3]).answer, '[99, 2]')
+
+      const aliasCached = runCalculation({
+        activePage: 'test-cache-mutable-alias',
+        lines: ['a = [1, 2]', 'b = a', 'b[1] = 99', 'a + 0'],
+        settings: defaultSettings,
+        currencies: mockCurrencies
+      })
+      assert.strictEqual(extractAnswer(aliasCached.answers[3]).answer, '[99, 2]')
+
+      const aliasReedited = runCalculation({
+        activePage: 'test-cache-mutable-alias',
+        lines: ['a = [1, 2]', 'b = a', 'b[1] = 88', 'a'],
+        settings: defaultSettings,
+        currencies: mockCurrencies
+      })
+      assert.strictEqual(extractAnswer(aliasReedited.answers[3]).answer, '[88, 2]')
+    })
+
+    it('enforces sync directory authorization, symlink protection, inode collision check, and sync queue invariants', () => {
+      const syncWatcherSrc = fs.readFileSync(path.join(process.cwd(), 'src/electron/syncWatcher.js'), 'utf8')
+      assert.match(syncWatcherSrc, /export function getAuthorizedSyncDir/)
+      assert.match(syncWatcherSrc, /assertNotSymlink/)
+      assert.match(syncWatcherSrc, /oldStat\.dev === newStat\.dev && oldStat\.ino === newStat\.ino/)
+
+      const menuSrc = fs.readFileSync(path.join(process.cwd(), 'src/electron/menu.js'), 'utf8')
+      assert.match(menuSrc, /getAuthorizedSyncDir\(dirPath\)/)
+
+      const syncSrc = fs.readFileSync(path.join(process.cwd(), 'src/js/pages/sync.js'), 'utf8')
+      assert.match(syncSrc, /function enqueueSync/)
+      assert.match(syncSrc, /clearSyncDebounce\(newSyncKey\)/)
+      assert.doesNotMatch(syncSrc, /lastSyncContent\.set\(newSyncKey, file\.content\)/)
     })
   })
 })
