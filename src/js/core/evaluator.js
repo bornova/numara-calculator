@@ -180,17 +180,25 @@ function isMutableScopeValue(val) {
 
 /**
  * Deep-clones mutable scope values (`Matrix`, `Array`, plain `Object`) so in-place mutations
- * on subsequent lines do not corrupt cached `scopeDelta` snapshots.
+ * on subsequent lines do not corrupt cached `scopeDelta` snapshots, preserving alias sharing via `aliasMap`.
  * @param {*} val Value to clone.
+ * @param {Map|null} [aliasMap=null] Optional map tracking original -> cloned references.
  * @returns {*}
  */
-function cloneScopeValue(val) {
+function cloneScopeValue(val, aliasMap = null) {
   if (!isMutableScopeValue(val)) {
     return val
   }
 
+  if (aliasMap?.has(val)) {
+    return aliasMap.get(val)
+  }
+
   try {
-    return math.clone(val)
+    const cloned = math.clone(val)
+    aliasMap?.set(val, cloned)
+
+    return cloned
   } catch {
     return val
   }
@@ -267,6 +275,7 @@ function getCalcSettingsSignature(settings) {
     expUpper: settings.expUpper,
     lineErrors: settings.lineErrors,
     matrixType: settings.matrixType,
+    mixedInput: settings.mixedInput,
     notation: settings.notation,
     numberFormat: settings.numberFormat,
     numericOutput: settings.numericOutput,
@@ -494,17 +503,12 @@ function altEvaluate(line, stats) {
 
   // Temporarily bind keyword values (avg, subavg, total, subtotal) into scope
   // so expressions like `total^2` or `total * 2` preserve proper operator precedence and types.
-  const savedKeywords = new Map()
   const injectedKeywords = []
   const assignedKw = parsedLine.match(KEYWORD_ASSIGN_REGEX)?.[1] ?? null
 
   if (KEYWORDS_REGEX.test(parsedLine)) {
     for (const { key, regex, fn } of keywords) {
-      if (key !== assignedKw && regex.test(parsedLine)) {
-        if (calcState.mathScope.has(key)) {
-          savedKeywords.set(key, calcState.mathScope.peek(key))
-        }
-
+      if (key !== assignedKw && !calcState.mathScope.has(key) && regex.test(parsedLine)) {
         let kwVal
 
         try {
@@ -611,11 +615,7 @@ function altEvaluate(line, stats) {
     return math.evaluate(parsedLine, calcState.mathScope)
   } finally {
     for (const key of injectedKeywords) {
-      if (savedKeywords.has(key)) {
-        calcState.mathScope.setUntracked(key, savedKeywords.get(key))
-      } else {
-        calcState.mathScope.deleteUntracked(key)
-      }
+      calcState.mathScope.deleteUntracked(key)
     }
   }
 }
@@ -646,6 +646,39 @@ function hasUnboundKeyword(line, scope) {
 }
 
 /**
+ * Formats a previous line's evaluated answer for safe prefixing in `contPrevLine` continuation.
+ * @param {*} val Previous line answer.
+ * @returns {string}
+ */
+function formatContinuationOperand(val) {
+  if (math.isFraction(val)) {
+    return `(${val.toFraction()})`
+  }
+
+  if (math.isComplex(val)) {
+    return `(${val})`
+  }
+
+  if (typeof val === 'bigint') {
+    return `bigint("${val.toString()}")`
+  }
+
+  if (Array.isArray(val)) {
+    return `[${val.map(formatContinuationOperand).join(', ')}]`
+  }
+
+  if (math.isMatrix(val)) {
+    return formatContinuationOperand(val.toArray())
+  }
+
+  if (val !== undefined && val !== null) {
+    return String(val)
+  }
+
+  return ''
+}
+
+/**
  * Evaluate a single line and return the HTML answer or error markup.
  * @param {string} line The line to evaluate.
  * @param {number} lineIndex The line index (0-based).
@@ -667,9 +700,23 @@ function evaluateLine(line, lineIndex, stats, prevLineText) {
 
     if (currencySymbolsRegex) {
       line = transformOutsideStrings(line, (segment) =>
-        segment.replace(currencySymbolsRegex, (match, num, symbol, posNum, negNum) =>
-          num ? num : replaceCurrencySymbol(symbol, posNum || negNum)
-        )
+        segment.replace(currencySymbolsRegex, (match, num, symbol, posNum, negNum, offset, fullStr) => {
+          if (num) {
+            return num
+          }
+
+          const symbolIdent = symbol.endsWith('/') ? symbol.slice(0, -1) : /^[a-zA-Z]+$/.test(symbol) ? symbol : null
+
+          if (symbolIdent && calcState.mathScope.has(symbolIdent)) {
+            return match
+          }
+
+          if (symbol.endsWith('/') && (posNum || negNum) && /[\d)]\s*$/.test(fullStr.slice(0, offset))) {
+            return match
+          }
+
+          return replaceCurrencySymbol(symbol, posNum || negNum)
+        })
       )
     }
 
@@ -689,17 +736,7 @@ function evaluateLine(line, lineIndex, stats, prevLineText) {
           (typeof prevAns === 'string' && !REGEX_PLOT.test(prevAns) && resolveDateOperand(prevAns) !== null)
 
         if (canContinue) {
-          let prevAnsStr = ''
-
-          if (math.isFraction(prevAns)) {
-            prevAnsStr = `(${prevAns.toFraction()})`
-          } else if (math.isComplex(prevAns)) {
-            prevAnsStr = `(${prevAns})`
-          } else if (typeof prevAns === 'bigint') {
-            prevAnsStr = prevAns.toString()
-          } else if (prevAns !== undefined && prevAns !== null) {
-            prevAnsStr = String(prevAns)
-          }
+          const prevAnsStr = formatContinuationOperand(prevAns)
 
           if (prevAnsStr) {
             line = prevAnsStr + line
@@ -1031,6 +1068,41 @@ export function validateUdf(input) {
 }
 
 /**
+ * Validates and applies user-defined units inside the evaluation engine, rolling back on error.
+ * @param {string} input Raw compiled or legacy UDU object-body string.
+ * @param {object} [currencies] Optional currency configuration map to refresh before unit validation.
+ * @param {boolean} [useRates] Optional flag controlling currency rate definitions.
+ * @returns {{ keys: string[], items: Array }} Validated UDU keys and parsed structured items.
+ */
+export function validateUdu(input, currencies, useRates) {
+  if (currencies !== undefined) {
+    refreshCurrencyState(currencies, useRates)
+  }
+
+  const prevInput = lastApplied.unit ?? ''
+
+  clearEvaluationCache()
+
+  try {
+    const keys = applyUdfuToMath(math, input, false, udfuState)
+
+    calcState.uduList = keys
+    lastApplied.unit = input
+
+    return { keys, items: udfuState.lastUduItems || [] }
+  } catch (error) {
+    try {
+      calcState.uduList = applyUdfuToMath(math, prevInput, false, udfuState)
+    } catch {
+      calcState.uduList = []
+    }
+
+    lastApplied.unit = prevInput
+    throw error
+  }
+}
+
+/**
  * Perform all calculation operations line-by-line.
  * @param {object} params Calculation parameters.
  * @param {string} params.activePage The active page ID.
@@ -1177,8 +1249,10 @@ export function runCalculation({
         trackedScope.delete(delKey)
       }
 
+      const replayAliasMap = new Map()
+
       for (const [k, v] of cached.scopeDelta) {
-        trackedScope.set(k, cloneScopeValue(v))
+        trackedScope.set(k, cloneScopeValue(v, replayAliasMap))
       }
 
       if (cached.resetSubtotal) {
@@ -1219,11 +1293,32 @@ export function runCalculation({
       errorLines.push(lineIndex)
     }
 
-    const scopeDelta = []
+    const touchedMutableRefs = new Set()
 
     for (const k of trackedScope.touched) {
       if (trackedScope.has(k)) {
-        scopeDelta.push([k, cloneScopeValue(trackedScope.peek(k))])
+        const val = trackedScope.peek(k)
+
+        if (isMutableScopeValue(val)) {
+          touchedMutableRefs.add(val)
+        }
+      }
+    }
+
+    if (touchedMutableRefs.size > 0) {
+      for (const [k, val] of trackedScope.entries()) {
+        if (touchedMutableRefs.has(val)) {
+          trackedScope.touched.add(k)
+        }
+      }
+    }
+
+    const scopeDelta = []
+    const saveAliasMap = new Map()
+
+    for (const k of trackedScope.touched) {
+      if (trackedScope.has(k)) {
+        scopeDelta.push([k, cloneScopeValue(trackedScope.peek(k), saveAliasMap)])
       }
     }
 
