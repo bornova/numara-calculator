@@ -320,8 +320,8 @@ function getWorker() {
           finishCalcState()
         }
         console.error('Calculation worker returned error:', payload?.error)
-      } else if (type === 'validateUdfResult') {
-        const { requestId, ok, keys, error } = payload || {}
+      } else if (type === 'validateUdfResult' || type === 'validateUduResult') {
+        const { requestId, ok, keys, items, error } = payload || {}
         const pending = pendingUdfValidations.get(requestId)
 
         if (pending) {
@@ -329,7 +329,7 @@ function getWorker() {
           clearTimeout(pending.timeoutId)
 
           if (ok) {
-            pending.resolve(keys)
+            pending.resolve(type === 'validateUduResult' ? { keys, items } : keys)
           } else {
             pending.reject(new Error(error || 'Invalid definition.'))
           }
@@ -524,6 +524,43 @@ function validateUdfInWorker(udfSource) {
 }
 
 /**
+ * Validates and applies user-defined units inside the background calculation worker.
+ * @param {string} uduSource Compiled or raw UDU object-body string.
+ * @returns {Promise<{ keys: string[], items: Array }>} Resolves with validated UDU keys and parsed items.
+ */
+function validateUduInWorker(uduSource) {
+  const w = getWorker()
+  const requestId = ++udfValidationRequestId
+  const timeoutDuration = Math.max(3000, (parseInt(app.settings.calcTimeout) || 10) * 1000)
+
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      if (!pendingUdfValidations.has(requestId)) return
+
+      if (worker) {
+        worker.terminate()
+        worker = null
+      }
+
+      finishCalcState()
+      rejectPendingUdfValidations('User-defined unit validation timed out.')
+    }, timeoutDuration)
+
+    pendingUdfValidations.set(requestId, { resolve, reject, timeoutId })
+
+    w.postMessage({
+      type: 'validateUdu',
+      payload: {
+        requestId,
+        udu: uduSource,
+        currencies: app.currencies,
+        useRates: Boolean(app.settings?.currency ?? true)
+      }
+    })
+  })
+}
+
+/**
  * Tells the background calculation worker to clear its evaluation cache if already spawned.
  */
 function clearEvaluationCache() {
@@ -566,4 +603,11 @@ function setupCalcManager() {
   })
 }
 
-export { calculate, clearEvaluationCache, debouncedSavePageState, setupCalcManager, validateUdfInWorker }
+export {
+  calculate,
+  clearEvaluationCache,
+  debouncedSavePageState,
+  setupCalcManager,
+  validateUdfInWorker,
+  validateUduInWorker
+}
