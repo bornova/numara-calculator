@@ -118,6 +118,11 @@ describe('End-to-End Browser, PWA, Plot, Print, & Desktop Electron Suite', () =>
 
       child.on('error', reject)
       child.on('close', (code) => {
+        if (stdoutBuf.startsWith('E2E_RESULT:')) {
+          const parsed = JSON.parse(stdoutBuf.slice('E2E_RESULT:'.length))
+          e2eResults.set(parsed.name, parsed)
+        }
+
         if (code !== 0 && e2eResults.size === 0) {
           reject(new Error(`Electron E2E runner exited with code ${code}:\n${stderrBuf}`))
           return
