@@ -14,7 +14,8 @@ export const schema = {
   fullSize: { type: 'boolean', default: false },
   position: { type: 'array', items: { type: 'integer' } },
   theme: { type: 'string', default: 'system' },
-  showTray: { type: 'boolean', default: false }
+  showTray: { type: 'boolean', default: false },
+  syncDir: { type: 'string', default: '' }
 }
 
 export const config = new Store({ schema, clearInvalidConfig: true, fileExtension: '' })
