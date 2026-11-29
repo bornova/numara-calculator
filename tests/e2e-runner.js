@@ -1117,7 +1117,19 @@ app.whenReady().then(async () => {
           throw new Error(`Expected startup queue to import both Alpha and Beta, got: ${JSON.stringify(importedPages)}`)
         }
 
-        // 3. Enable real two-way Folder Sync pointing to syncTestDir
+        // 3. Verify unauthorized syncDir is rejected by main process, then authorize syncTestDir and enable Folder Sync
+        const unauthorizedSyncCheck = await evalIn(
+          desktopWin,
+          (dir) => window.numara.checkSyncDirectory(dir),
+          syncTestDir
+        )
+
+        if (unauthorizedSyncCheck !== false) {
+          throw new Error('checkSyncDirectory must reject an unauthorized sync directory')
+        }
+
+        config.set('syncDir', syncTestDir)
+
         await evalIn(
           desktopWin,
           async (dir) => {
