@@ -1,7 +1,7 @@
 import UIkit from 'uikit'
 
 import { math } from '../core/mathInstance.js'
-import { escapeHTML, isCommaDecimal } from '../core/utils.js'
+import { escapeHTML, usesSemicolonArgSep } from '../core/utils.js'
 import { app } from '../state/appState.js'
 import { CLASS_NAMES, currencyTokens, dateTimeInstanceMethods, keywords } from './constants.js'
 import { numaraHints } from './hints.js'
@@ -106,7 +106,7 @@ function handleFunctionTooltip(target) {
   // Fallback to standard Math.js help
   try {
     const tip = math.help(text).toJSON()
-    const syntax = tip.syntax.map((s) => s.replaceAll(/,/g, isCommaDecimal(app.settings) ? ';' : ','))
+    const syntax = tip.syntax.map((s) => s.replaceAll(/,/g, usesSemicolonArgSep(app.settings) ? ';' : ','))
 
     showTooltip(
       target,
