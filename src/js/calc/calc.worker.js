@@ -1,4 +1,4 @@
-import { clearEvaluationCache, formulajsKeys, runCalculation, validateUdf } from '../core/evaluator.js'
+import { clearEvaluationCache, formulajsKeys, runCalculation, validateUdf, validateUdu } from '../core/evaluator.js'
 
 const sendToMain = self.postMessage.bind(self)
 const addWorkerListener = self.addEventListener.bind(self)
@@ -120,6 +120,31 @@ addWorkerListener('message', (event) => {
     } catch (err) {
       sendToMain({
         type: 'validateUdfResult',
+        payload: {
+          requestId,
+          ok: false,
+          error: err?.message || String(err)
+        }
+      })
+    }
+  } else if (type === 'validateUdu') {
+    const { requestId, udu, currencies, useRates } = payload || {}
+
+    try {
+      const { keys, items } = validateUdu(udu, currencies, useRates)
+
+      sendToMain({
+        type: 'validateUduResult',
+        payload: {
+          requestId,
+          ok: true,
+          keys,
+          items
+        }
+      })
+    } catch (err) {
+      sendToMain({
+        type: 'validateUduResult',
         payload: {
           requestId,
           ok: false,
