@@ -574,6 +574,47 @@ function restoreBuiltinKey(math, key, savedMap, isUnit = false) {
 }
 
 /**
+ * Converts an evaluated UDU object-literal map into structured serializable UDU items.
+ * @param {object} obj Evaluated UDU map.
+ * @returns {Array<{name: string, definition: string, prefixes: string, aliases: string, offset?: number, baseName?: string}>}
+ */
+export function extractUduItems(obj) {
+  const uduItems = []
+
+  for (const [key, val] of Object.entries(obj || {})) {
+    if (RESERVED_KEYS.has(key) || !VALID_IDENTIFIER.test(key) || val === defaultProxy) continue
+
+    if (typeof val === 'string') {
+      uduItems.push({ name: key, definition: val, prefixes: 'none', aliases: '' })
+    } else if (val && typeof val === 'object') {
+      if (val.isUnit && typeof val.toString === 'function') {
+        uduItems.push({ name: key, definition: val.toString(), prefixes: 'none', aliases: '' })
+      } else if (val.definition !== defaultProxy) {
+        const defStr = val.definition?.isUnit ? val.definition.toString() : String(val.definition ?? '')
+        const item = {
+          name: key,
+          definition: defStr,
+          prefixes: val.prefixes || 'none',
+          aliases: Array.isArray(val.aliases) ? val.aliases.join(', ') : ''
+        }
+
+        if (val.offset !== undefined && Number.isFinite(Number(val.offset))) {
+          item.offset = Number(val.offset)
+        }
+
+        if (typeof val.baseName === 'string' && val.baseName.trim()) {
+          item.baseName = val.baseName.trim()
+        }
+
+        uduItems.push(item)
+      }
+    }
+  }
+
+  return uduItems
+}
+
+/**
  * Applies user defined functions or units to a Math.js instance.
  *
  * @param {object} math The Math.js instance to update.
@@ -595,6 +636,10 @@ export function applyUdfuToMath(math, input, isFunc, state = {}, externalLibs = 
   const udfObj = evalUdfuObject(input, math, externalLibs)
 
   validateUdfObj(udfObj, isFunc)
+
+  if (!isFunc) {
+    state.lastUduItems = input && String(input).trim() ? extractUduItems(udfObj) : []
+  }
 
   if (isFunc) {
     const udfKeys = Object.keys(udfObj)
