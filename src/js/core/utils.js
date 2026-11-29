@@ -157,6 +157,25 @@ export function isSpaceGrouping(settings) {
 }
 
 /**
+ * Check if mixed input number format parsing is enabled.
+ * @param {object} settings The application settings.
+ * @returns {boolean} True if mixed input format is active.
+ */
+export function isMixedInput(settings) {
+  return Boolean(settings?.mixedInput)
+}
+
+/**
+ * Check if expressions require semicolon (;) as the argument separator
+ * (active for comma-decimal formats and mixed input format).
+ * @param {object} settings The application settings.
+ * @returns {boolean} True if semicolon argument separator is required.
+ */
+export function usesSemicolonArgSep(settings) {
+  return isCommaDecimal(settings) || isMixedInput(settings)
+}
+
+/**
  * Get number formatting configuration based on settings.
  * @param {object} settings The application settings.
  * @returns {{ locale: string, group: string, decimal: string, argSep: string, useGrouping: boolean }}
@@ -169,7 +188,7 @@ export function getNumberFormat(settings) {
     locale: commaDec ? 'tr-TR' : 'en-US',
     group: spaceGrp ? ' ' : commaDec ? '.' : ',',
     decimal: commaDec ? ',' : '.',
-    argSep: commaDec ? ';' : ',',
+    argSep: commaDec || settings?.mixedInput ? ';' : ',',
     useGrouping: Boolean(settings?.thouSep ?? true)
   }
 }
