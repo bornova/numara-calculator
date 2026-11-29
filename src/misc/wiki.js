@@ -369,6 +369,9 @@ function generateSettingsWiki() {
 \`Number format\` 1,234.56 (Default) | 1.234,56 | 1 234.56 | 1 234,56
 - Set the thousands grouping and decimal separator format used for both input expressions and formatted output answers. When a comma-decimal format (\`1.234,56\` or \`1 234,56\`) is selected, comma (\`,\`) is used as the decimal separator, so you must use a semicolon (\`;\`) as the argument separator in functions (e.g. \`sum(1,5; 2,5)\`).
 
+\`Mixed input format\` On | Off (Default) *(Experimental)*
+- Accept all number formats (\`1,234.56\`, \`1.234,56\`, \`1 234.56\`, \`1 234,56\`) in input expressions while formatting answers with \`Number format\`. When Off, this adds zero overhead to standard parsing. Because commas can be used as decimal separators, you must use a semicolon (\`;\`) as the argument separator in functions (e.g. \`sum(1,5; 2.5)\`). *(Caution: Ambiguous 3-digit values such as \`1,234\` or \`1.234\` follow the decimal convention of the selected \`Number format\` and may be misinterpreted by 1000× when pasting across locales.)*
+
 \`Thousands separator\` On (Default) | Off
 - Show thousands grouping separators in output answers and formatted currency amounts.
 
