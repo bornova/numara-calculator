@@ -7,6 +7,7 @@ import {
   compileUduItems,
   defaultProxy,
   evalUdfuObject,
+  extractUduItems,
   findMatchingClose,
   isValidUdfParams,
   RESERVED_KEYS,
@@ -387,13 +388,14 @@ function parseSourceUdfEntries(rawUdf) {
       }
 
       const rawParams = entry.slice(afterKeyPos + 1, closeParen).trim()
-      if (!isValidUdfParams(rawParams)) {
+      const innerBody = trimJsComments(entry.slice(bracePos + 1, -1))
+
+      if (!isValidUdfParams(rawParams) || /\b(?:arguments|this)\b/.test(innerBody)) {
         const fnName = VALID_IDENTIFIER.test(key) ? ` ${key}` : ''
         items.push({ name: key, params: '', body: `function${fnName}${entry.slice(afterKeyPos)}` })
         continue
       }
 
-      const innerBody = trimJsComments(entry.slice(bracePos + 1, -1))
       items.push({ name: key, params: rawParams || '()', body: innerBody || 'undefined' })
     } else {
       return null
@@ -486,10 +488,11 @@ function extractFunctionParts(fn) {
 
       if (afterParams.startsWith('{') && findMatchingClose(afterParams, 0) === afterParams.length - 1) {
         const rawParams = src.slice(openIdx + 1, closeIdx).trim()
+        const body = afterParams.slice(1, -1).trim()
+        const isAsyncOrGen = /^(?:async\b|function\s*\*)/.test(src)
 
-        if (isValidUdfParams(rawParams)) {
+        if (!isAsyncOrGen && isValidUdfParams(rawParams) && !/\b(?:arguments|this)\b/.test(body)) {
           const params = rawParams.length > 0 ? rawParams : '()'
-          const body = afterParams.slice(1, -1).trim()
 
           return { params, body }
         }
@@ -512,9 +515,10 @@ function extractFunctionParts(fn) {
  * @param {string} rawUdf Legacy v7 `udf` string.
  * @param {object} [mathInstance] Optional Math.js instance.
  * @param {object} [externalLibs] Optional libraries `{ luxon, nerdamer, formulajs }`.
+ * @param {{ allowEval?: boolean }} [options] Evaluation fallback options.
  * @returns {Array<{name: string, params: string, body: string}>}
  */
-export function parseLegacyUdf(rawUdf, mathInstance = defaultProxy, externalLibs = {}) {
+export function parseLegacyUdf(rawUdf, mathInstance = defaultProxy, externalLibs = {}, { allowEval = true } = {}) {
   const trimmed = (rawUdf ?? '').trim()
   if (!trimmed) {
     return []
@@ -524,6 +528,10 @@ export function parseLegacyUdf(rawUdf, mathInstance = defaultProxy, externalLibs
 
   if (sourceItems !== null) {
     return sourceItems.filter(({ name }) => !RESERVED_KEYS.has(name) && VALID_IDENTIFIER.test(name))
+  }
+
+  if (!allowEval) {
+    return []
   }
 
   const udfItems = []
@@ -561,45 +569,13 @@ export function parseLegacyUdu(rawUdu, mathInstance = defaultProxy, externalLibs
     return []
   }
 
-  const uduItems = []
-
   try {
     const obj = evalUdfuObject(trimmed, mathInstance, externalLibs)
 
-    for (const [key, val] of Object.entries(obj || {})) {
-      if (RESERVED_KEYS.has(key) || !VALID_IDENTIFIER.test(key) || val === defaultProxy) continue
-
-      if (typeof val === 'string') {
-        uduItems.push({ name: key, definition: val, prefixes: 'none', aliases: '' })
-      } else if (val && typeof val === 'object') {
-        if (val.isUnit && typeof val.toString === 'function') {
-          uduItems.push({ name: key, definition: val.toString(), prefixes: 'none', aliases: '' })
-        } else if (val.definition !== defaultProxy) {
-          const defStr = val.definition?.isUnit ? val.definition.toString() : String(val.definition ?? '')
-          const item = {
-            name: key,
-            definition: defStr,
-            prefixes: val.prefixes || 'none',
-            aliases: Array.isArray(val.aliases) ? val.aliases.join(', ') : ''
-          }
-
-          if (val.offset !== undefined && Number.isFinite(Number(val.offset))) {
-            item.offset = Number(val.offset)
-          }
-
-          if (typeof val.baseName === 'string' && val.baseName.trim()) {
-            item.baseName = val.baseName.trim()
-          }
-
-          uduItems.push(item)
-        }
-      }
-    }
+    return extractUduItems(obj)
   } catch {
-    // Return empty array if legacy string cannot be evaluated
+    return []
   }
-
-  return uduItems
 }
 
 /**
@@ -617,7 +593,10 @@ function consolidateLegacyRootKeys() {
 
       if (store.get(key) === null) {
         const parsed = JSON.parse(rawRoot)
-        store.set(key, parsed)
+
+        if (!store.set(key, parsed)) {
+          continue
+        }
       }
 
       localStorage.removeItem(key)
@@ -911,11 +890,10 @@ function migrateUdfu() {
     if (parsed.length > 0) {
       try {
         const compiled = compileItems(parsed)
-        evalUdfuObject(compiled)
         store.set(itemsKey, parsed)
         store.set(rawKey, compiled)
       } catch {
-        // Leave legacy string untouched if compiled form fails syntax validation
+        // Leave legacy string untouched if compilation fails validation
       }
     } else {
       let legacySyntaxValid = true
