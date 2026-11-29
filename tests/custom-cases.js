@@ -747,5 +747,111 @@ export const customCases = [
     },
     expressions: ['01/01/2026 + 1 day', '+ 2 days', 'Sun, 04/01/2026 - Fri, 02/01/2026', '01/01/2026 00:00 + 1,5 days'],
     expected: ['Fri, 02/01/2026', 'Sun, 04/01/2026', '2 days', /02\/01\/2026 12:00/]
+  },
+  {
+    name: 'Mixed Input Format With 1,234.56 (Period-Decimal Tie-Breaker)',
+    settings: {
+      numberFormat: '1,234.56',
+      mixedInput: true,
+      thouSep: true,
+      copyThouSep: true
+    },
+    expressions: [
+      '1,234.56 + 1.234,56 + 1 234.56 + 1 234,56',
+      '1,234,567 + 1.234.567 + 1 234 567',
+      '0,123 + 0.123 + 1000,123 + 1000.123 + .5 + 1,5',
+      '1,234 + 1',
+      '1.234 + 1',
+      'sum(1,5; 2.5; 1 000; 1.000,5; 1,000.5)',
+      '[1,5; 2.5] + [1 000; 1.000,5]',
+      '1,5e3 + 1.5e3 + 1 000,5e2',
+      '1,234e5',
+      '1.234e5',
+      '1,234e1',
+      '1.234e-5',
+      '"1,234.56 and 1.234,56"',
+      'max(1.5, 2.5)',
+      '1.23,45',
+      '1,23.45',
+      '1.23.45',
+      '1,23,45',
+      '01 234',
+      '1 234.567,89'
+    ],
+    expected: [
+      '4,938.24',
+      '3,703,701',
+      '2,002.492',
+      '1,235',
+      '2.234',
+      '3,005',
+      '[1,001.5, 1,003]',
+      '103,050',
+      '123,400',
+      '123,400',
+      '12.34',
+      '0.00001234',
+      '1,234.56 and 1.234,56',
+      /Use semicolon \(;\) as argument separator/,
+      /Invalid number "1\.23,45"/,
+      /Invalid number "1,23\.45"/,
+      /Invalid number "1\.23\.45"/,
+      /Invalid number "1,23,45"/,
+      /Invalid number "01 234"/,
+      /Invalid number "1 234\.567,89"/
+    ]
+  },
+  {
+    name: 'Mixed Input Format With 1.234,56 (Comma-Decimal Tie-Breaker)',
+    settings: {
+      numberFormat: '1.234,56',
+      mixedInput: true,
+      thouSep: true,
+      copyThouSep: true
+    },
+    expressions: [
+      '1.234 + 1',
+      '1,234 + 1',
+      '1,234.56 + 1,234,567 + 0.123 + .5',
+      '1.234e5',
+      '1.234e-5',
+      '1,234e5',
+      '123.456e-1',
+      'sum(1.5; 2,5)',
+      'sum(1.5, 2.5)'
+    ],
+    expected: [
+      '1.235',
+      '2,234',
+      '1.235.802,183',
+      '123.400',
+      '0,00001234',
+      '123.400',
+      '12,3456',
+      '4',
+      /Use semicolon \(;\) as argument separator/
+    ]
+  },
+  {
+    name: 'Mixed Input Format With Space Grouping (1 234.56 and 1 234,56)',
+    settings: {
+      numberFormat: '1 234.56',
+      mixedInput: true,
+      thouSep: true,
+      copyThouSep: true
+    },
+    expressions: ['1,234 + 1', '1.234 + 1', '1.234,56 + 1,234.56 + 1 234,56'],
+    expected: ['1 235', '2.234', '3 703.68']
+  },
+  {
+    name: 'Mixed Input Format With Space Grouping Comma-Decimal (1 234,56)',
+    settings: {
+      numberFormat: '1 234,56',
+      mixedInput: true,
+      thouSep: true,
+      copyThouSep: true
+    },
+    expressions: ['1.234 + 1', '1,234 + 1', '1,234.56 + 1.234,56 + 1 234.56'],
+    expected: ['1 235', '2,234', '3 703,68']
   }
 ]
