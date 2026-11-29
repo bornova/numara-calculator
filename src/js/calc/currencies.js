@@ -8,7 +8,6 @@ import { app } from '../state/appState.js'
 import { store } from '../state/store.js'
 import { notify } from '../ui/dialogs.js'
 import { calculate, clearEvaluationCache } from './calcManager.js'
-import { reapplyMainThreadUdu } from './userDefined.js'
 
 const RATES_URL = 'https://api.frankfurter.dev/v2/rates?base=USD'
 const SYMBOLS_URL = 'https://api.frankfurter.dev/v2/currencies'
@@ -115,10 +114,7 @@ function applyCurrenciesState(currencies) {
     }
   }
 
-  if (refreshCurrencyState(currencies, app.settings?.currency ?? true)) {
-    reapplyMainThreadUdu()
-  }
-
+  refreshCurrencyState(currencies, app.settings?.currency ?? true)
   refreshCurrencyTokens()
 }
 
