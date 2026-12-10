@@ -394,16 +394,16 @@ export const settings = {
   apply: async (shouldCalculate = true) => {
     clearEvaluationCache()
 
-    await settings.setTheme()
-    if (app.colors) colors.apply()
-    refreshCurrencyState(app.currencies, app.settings.currency)
-
     if (isElectron) {
       numara.setTheme(app.settings.theme)
       numara.setOnTop(app.settings.alwaysOnTop)
       numara.setTray(app.settings.showTray)
       numara.setOpenAtLogin(app.settings.openAtLogin)
     }
+
+    await settings.setTheme()
+    if (app.colors) colors.apply()
+    refreshCurrencyState(app.currencies, app.settings.currency)
 
     const zoomLevel = app.settings.zoomLevel || 'normal'
     document.documentElement.dataset.zoom = zoomLevel
