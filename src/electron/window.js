@@ -10,6 +10,7 @@ let normalBounds = null
 let isQuitting = false
 let isOverlayTrans = false
 let displayListenersBound = false
+let dockShowPromise = null
 
 const TITLEBAR_OVERLAY_HEIGHT = 38
 
@@ -53,6 +54,42 @@ export function hideOrMinimizeWindow() {
     activeWin.hide()
   } else {
     activeWin.minimize()
+  }
+}
+
+/**
+ * Resolves a valid theme mode ('system', 'light', or 'dark').
+ * @param {unknown} mode Candidate theme mode.
+ * @returns {'system'|'light'|'dark'}
+ */
+function resolveThemeMode(mode) {
+  return ['system', 'light', 'dark'].includes(mode) ? mode : 'system'
+}
+
+/**
+ * Shows the macOS Dock icon if it is currently hidden.
+ * @returns {Promise<void>|null}
+ */
+function showDockIfHidden() {
+  if (!isMac || !app.dock || app.dock.isVisible()) {
+    return null
+  }
+
+  if (!dockShowPromise) {
+    dockShowPromise = Promise.resolve(app.dock.show()).finally(() => {
+      dockShowPromise = null
+    })
+  }
+
+  return dockShowPromise
+}
+
+/**
+ * Hides the macOS Dock icon if it is currently visible.
+ */
+function hideDockIfVisible() {
+  if (isMac && app.dock?.isVisible()) {
+    app.dock.hide()
   }
 }
 
@@ -178,8 +215,31 @@ export function showAndFocusWindow() {
   }
 
   ensureWindowOnScreen()
-  activeWin.show()
-  activeWin.focus()
+
+  if (isMac) {
+    const dockPromise = showDockIfHidden()
+
+    app.focus({ steal: true })
+    activeWin.show()
+    activeWin.focus()
+
+    if (dockPromise) {
+      dockPromise.then(
+        () => {
+          const currentWin = getWindow()
+
+          if (currentWin && currentWin.isVisible()) {
+            app.focus({ steal: true })
+            currentWin.focus()
+          }
+        },
+        () => {}
+      )
+    }
+  } else {
+    activeWin.show()
+    activeWin.focus()
+  }
 
   return activeWin
 }
@@ -192,7 +252,7 @@ export function showAndFocusWindow() {
 function getTitleBarOverlayConfig(isTrans = isOverlayTrans) {
   return {
     color: isTrans ? TRANS_COLOR : getThemeColor(),
-    symbolColor: getThemeColor() === DARK_COLOR ? LIGHT_COLOR : DARK_COLOR,
+    symbolColor: isTrans || getThemeColor() === DARK_COLOR ? LIGHT_COLOR : DARK_COLOR,
     height: TITLEBAR_OVERLAY_HEIGHT
   }
 }
@@ -254,6 +314,7 @@ export function resetSize(
  */
 export function createAppWindow({ onWindowCreated, onWindowClosed } = {}) {
   bindDisplayListeners()
+  nativeTheme.themeSource = resolveThemeMode(config.get('theme'))
 
   const initialBounds = resolveWindowBounds(
     {
@@ -323,8 +384,8 @@ export function createAppWindow({ onWindowCreated, onWindowClosed } = {}) {
 
     if (!startHidden) {
       win.show()
-    } else if (isMac) {
-      app.dock.hide()
+    } else {
+      hideDockIfVisible()
     }
   })
 
@@ -387,13 +448,11 @@ export function createAppWindow({ onWindowCreated, onWindowClosed } = {}) {
   })
 
   if (isMac) {
-    win.on('show', () => {
-      app.dock.show()
-    })
+    win.on('show', showDockIfHidden)
 
     win.on('hide', () => {
       if (config.get('showTray')) {
-        app.dock.hide()
+        hideDockIfVisible()
       }
     })
   }
@@ -428,9 +487,12 @@ export function setupWindowHandlers({ onTrayChanged, onBeforeReset } = {}) {
   ipcMain.handle('isDark', () => nativeTheme.shouldUseDarkColors)
 
   ipcMain.on('setTheme', (event, mode) => {
-    const nextMode = ['system', 'light', 'dark'].includes(mode) ? mode : 'system'
+    const nextMode = resolveThemeMode(mode)
+
+    if (config.get('theme') === nextMode && nativeTheme.themeSource === nextMode) return
 
     config.set('theme', nextMode)
+    nativeTheme.themeSource = nextMode
     getWindow()?.setBackgroundColor(getThemeColor())
     setTitleBarOverlay(isOverlayTrans)
   })
@@ -438,7 +500,12 @@ export function setupWindowHandlers({ onTrayChanged, onBeforeReset } = {}) {
   ipcMain.on('transControls', (event, isTrans) => setTitleBarOverlay(isTrans))
 
   ipcMain.on('setOnTop', (event, bool) => {
-    getWindow()?.setAlwaysOnTop(Boolean(bool))
+    const activeWin = getWindow()
+    const nextOnTop = Boolean(bool)
+
+    if (activeWin && activeWin.isAlwaysOnTop() !== nextOnTop) {
+      activeWin.setAlwaysOnTop(nextOnTop)
+    }
   })
 
   ipcMain.on('close-window', hideOrMinimizeWindow)
@@ -446,10 +513,14 @@ export function setupWindowHandlers({ onTrayChanged, onBeforeReset } = {}) {
   ipcMain.on('setTray', (event, bool) => {
     const enabled = Boolean(bool)
 
-    config.set('showTray', enabled)
-    if (isMac && !enabled) {
-      app.dock.show()
+    if (config.get('showTray') !== enabled) {
+      config.set('showTray', enabled)
     }
+
+    if (!enabled) {
+      showDockIfHidden()
+    }
+
     onTrayChanged?.()
   })
 

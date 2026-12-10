@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, nativeTheme, session } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -1146,6 +1146,93 @@ app.whenReady().then(async () => {
           },
           syncTestDir
         )
+
+        if (process.platform === 'darwin' && app.dock) {
+          desktopWin.show()
+          desktopWin.focus()
+          await new Promise((r) => setTimeout(r, 150))
+
+          if (!app.dock.isVisible()) {
+            throw new Error('Expected macOS Dock icon to be visible when showTray is false')
+          }
+
+          let dockShowCalls = 0
+          let blurCount = 0
+          const wasFocused = desktopWin.isFocused()
+          const onBlur = () => {
+            blurCount++
+          }
+
+          const origDockShow = app.dock.show
+          const dockShowDesc = Object.getOwnPropertyDescriptor(app.dock, 'show')
+          const canSpyDockShow = !dockShowDesc || dockShowDesc.writable || dockShowDesc.configurable
+
+          if (canSpyDockShow) {
+            app.dock.show = (...args) => {
+              dockShowCalls++
+              return origDockShow.apply(app.dock, args)
+            }
+          }
+
+          if (wasFocused) {
+            desktopWin.on('blur', onBlur)
+          }
+
+          try {
+            await evalIn(desktopWin, async () => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+              document.getElementById('settingsButton').click()
+              await wait(100)
+              const rulers = document.getElementById('rulers')
+              rulers.checked = !rulers.checked
+              rulers.dispatchEvent(new Event('change', { bubbles: true }))
+              await wait(200)
+              document.querySelector('#dialogSettings .uk-modal-close-default').click()
+              await wait(100)
+            })
+          } finally {
+            if (wasFocused) {
+              desktopWin.off('blur', onBlur)
+            }
+            if (canSpyDockShow) {
+              app.dock.show = origDockShow
+            }
+          }
+
+          if (dockShowCalls !== 0) {
+            throw new Error(
+              `Expected app.dock.show() not to be called when Dock is already visible, got ${dockShowCalls}`
+            )
+          }
+
+          if (wasFocused && blurCount !== 0) {
+            throw new Error(`Expected setting toggle not to blur focused window on macOS, got ${blurCount} blur(s)`)
+          }
+        }
+
+        const checkThemeSource = async (mode) => {
+          await evalIn(
+            desktopWin,
+            async (targetMode) => {
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+              document.getElementById('settingsButton').click()
+              await wait(100)
+              document.querySelector(`.theme-pill-button[data-theme-value="${targetMode}"]`).click()
+              await wait(150)
+              document.querySelector('#dialogSettings .uk-modal-close-default').click()
+              await wait(100)
+            },
+            mode
+          )
+
+          if (nativeTheme.themeSource !== mode) {
+            throw new Error(`Expected nativeTheme.themeSource to be "${mode}", got "${nativeTheme.themeSource}"`)
+          }
+        }
+
+        await checkThemeSource('dark')
+        await checkThemeSource('light')
+        await checkThemeSource('system')
 
         // Wait for local pages Alpha.num & Beta.num to be written to syncTestDir
         const startWrite = Date.now()
