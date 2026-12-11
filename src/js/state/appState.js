@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS = {
   predictable: false,
   rulers: false,
   syntax: true,
+  prettyMath: false,
   theme: 'system',
   zoomLevel: 'normal',
   thouSep: true,

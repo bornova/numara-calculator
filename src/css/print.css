@@ -16,7 +16,8 @@
   #pageListPanel,
   .uk-open,
   .uk-tooltip,
-  .scrollTop {
+  .scrollTop,
+  .numara-live-preview {
     display: none !important;
   }
 

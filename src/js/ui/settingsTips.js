@@ -46,6 +46,8 @@ const settingsTooltips = {
   predictable: 'Enable predictable mode for consistent results across different platforms. (Default: Disabled)',
   rulers: 'Show rulers in the calculator display for better alignment. (Default: Disabled)',
   syntax: 'Enable syntax highlighting in the calculator editor. (Default: Enabled)',
+  prettyMath:
+    'Render fractions, roots, and exponents as formatted mathematical notation with a live preview while editing. (Default: Disabled)',
   theme: 'Set the visual theme of the application. (Default: System)',
   zoomLevel: 'Set the overall UI zoom level. (Default: Normal)',
   thouSep: 'Show thousands separator in answers. (Default: Enabled)',
