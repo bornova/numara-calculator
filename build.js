@@ -82,6 +82,10 @@ async function buildNumara() {
 
   await Promise.all([
     fs.cp('src/assets', `${buildPath}/assets`, { recursive: true }),
+    fs.cp('node_modules/katex/dist/fonts', `${buildPath}/css/fonts`, {
+      recursive: true,
+      filter: (src) => !src.includes('.') || src.endsWith('.woff2')
+    }),
     fs
       .readFile('src/index.html', 'utf-8')
       .then((html) =>
@@ -100,6 +104,7 @@ async function buildNumara() {
     banner: { css: cssBanner },
     bundle: true,
     minify: true,
+    external: ['*.woff2', '*.woff', '*.ttf'],
     entryPoints: ['src/css/app.css'],
     outdir: `${buildPath}/css`
   })

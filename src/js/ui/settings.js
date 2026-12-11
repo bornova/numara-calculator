@@ -7,6 +7,7 @@ import { refreshCurrencyState } from '../core/mathInstance.js'
 import { escapeHTML, usesSemicolonArgSep } from '../core/utils.js'
 import { dom } from '../dom.js'
 import { cm, getJsEditors } from '../editor/index.js'
+import { refreshPrettyMath } from '../editor/prettyMath.js'
 import { clearSyncCache, triggerFolderSync, updateSyncUiState } from '../pages/sync.js'
 import { app, DEFAULT_INPUT_WIDTH, DEFAULT_SETTINGS, SETTING_SELECT_OPTIONS } from '../state/appState.js'
 import { DEFAULT_APP_HEIGHT, DEFAULT_APP_WIDTH, isElectron, isLinux, isMac, isMobile } from '../state/env.js'
@@ -439,6 +440,7 @@ export const settings = {
     cm.setOption('lineWrapping', app.settings.lineWrap)
     cm.setOption('matchBrackets', app.settings.syntax && app.settings.matchBrackets ? { maxScanLines: 1 } : false)
     cm.setOption('autoCloseBrackets', app.settings.closeBrackets)
+    refreshPrettyMath(cm)
 
     for (const editor of getJsEditors()) {
       editor.setOption('mode', app.settings.syntax ? 'javascript' : 'plain')

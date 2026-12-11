@@ -1,6 +1,7 @@
 import { escapeHTML } from '../core/utils.js'
 import { dom } from '../dom.js'
 import { cm } from '../editor/index.js'
+import { formatAnswerPrettyHtml } from '../editor/prettyMath.js'
 import { app } from '../state/appState.js'
 
 let lastSyncedDocHeight = -1
@@ -13,7 +14,11 @@ let lastSyncedLineDivWidth = -1
  * @returns {string} The display HTML string.
  */
 function formatDisplayAnswer(result) {
-  const raw = result || ''
+  let raw = result || ''
+
+  if (app.settings.prettyMath) {
+    raw = formatAnswerPrettyHtml(raw)
+  }
 
   if (app.settings.truncateAnswers && raw && raw.includes('class="answer"') && !raw.includes('uk-tooltip')) {
     const tooltipText = escapeHTML(raw.replace(/<[^>]*>/g, ''))
@@ -159,10 +164,11 @@ export function syncOutputHeights(force = true, foldedLinesOverride = null) {
 
   // Phase 1: Read all line heights from the DOM before any style writes to prevent layout thrashing
   const lineWrap = Boolean(app.settings?.lineWrap)
+  const prettyMath = Boolean(app.settings?.prettyMath)
   let uniformHeightStr = null
   let measuredHeights = null
 
-  if (!lineWrap && !hasFolds) {
+  if (!lineWrap && !hasFolds && !prettyMath) {
     const h = visibleCount > 0 ? visibleChildren[0].clientHeight || 28 : 28
     uniformHeightStr = `${h}px`
   } else {

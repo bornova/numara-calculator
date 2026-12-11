@@ -8,6 +8,7 @@ import { hideOpenDropdowns, showError } from '../ui/dialogs.js'
 import { createFoldMarkerWidget, registerEditorFolding, toggleFoldedOutputs } from './folding.js'
 import { registerEditorHints } from './hints.js'
 import { registerEditorModes } from './mode.js'
+import { initPrettyMath } from './prettyMath.js'
 import { hideSearchPanel, isSearchPanelOpen, showSearchPanel } from './searchPanel.js'
 import { getSelectionLineRange, initStats, updateSelectionStats } from './stats.js'
 import { initTooltips } from './tooltips.js'
@@ -303,6 +304,7 @@ export function setupEditor() {
 
   initStats(cm)
   initTooltips(cm)
+  initPrettyMath(cm)
 
   if (dom.udfBodyInput) {
     udfEditor = createJsEditor(dom.udfBodyInput, 'udfBodyCodeMirror', () => events.emit('udf:save'), {
