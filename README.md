@@ -18,15 +18,8 @@ and on the web at https://numara.io
 </div>
 
 <div align="center">
-  <img width="400" src="https://github.com/user-attachments/assets/cbd8f8e8-0ceb-4714-a682-c60159863099" />
-  <img width="400" src="https://github.com/user-attachments/assets/d6e1e64f-8408-4fb7-821c-68e12f0f8af9" />
-</div>
-
-<div align="center">
-  <img src='https://github.com/bornova/numara-calculator/assets/35872220/32dad6d0-ee06-4d5a-a197-44b7bb6b22f1' width='200'>
-  <img width="200" src="https://github.com/user-attachments/assets/27c89eb8-1cd4-4be2-966c-01c5db3e43d5" />
-  <img width="200" src="https://github.com/user-attachments/assets/7b6ed5f9-f7af-4166-a12a-5e402a86dfa8" />
-  <img width="200" src="https://github.com/user-attachments/assets/4c5f0b35-bacf-4429-873d-0303bb0640c1" />
+  <img width="400" src="https://github.com/user-attachments/assets/6390d66e-7ed5-44cd-a6b3-c96444c1fdf2" />
+  <img width="400" src="https://github.com/user-attachments/assets/37dfb082-701b-4370-8033-2dbba26db7dc" />
 </div>
 
 ##
