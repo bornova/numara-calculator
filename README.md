@@ -29,43 +29,42 @@ and on the web at https://numara.io
 </div>
 
 <div>
-  Traditional calculators slow you down with buttons, modes, and rigid workflows. Numara takes a different approach: it treats math like writing. By combining a simple text-entry interface with real-time evaluation, Numara offers a faster, more natural way to calculate.
+  Traditional calculators slow you down with buttons, modes, and rigid workflows. Numara takes a different approach: it treats math like writing. By combining a clean text-entry interface with real-time evaluation, Numara offers a faster, more natural way to calculate.
 
-Whether you're jotting down quick arithmetic, testing formulas, or mixing notes with numbers, Numara keeps you in the flow.
+Whether you're jotting down quick arithmetic, testing formulas, converting units and currencies, or organizing multi-page notes with numbers, Numara keeps you in the flow.
 </div>
 
 📝 **Notepad-Style Interface**
 
-- Write expressions as plain text, minimal interface with no buttons or rigid UI to slow you down.
-- Mix notes and calculations freely, perfect for jotting down ideas alongside math.
-- Change a value and the result updates instantly.
+- Write expressions as plain text in a minimal interface with no buttons or rigid UI to slow you down.
+- Mix comments, labels, variables, and calculations freely on the same page with syntax highlighting, autocomplete, and code folding.
+- Organize work across multiple pages using a docked sidebar, floating drawer, or tabs, and reference variables across pages.
+- Change any value and every dependent result updates instantly.
 
 ⚡ **Real-Time Evaluation**
 
-- Results appear as you type, no equals button needed.
-- Automatically recalculates when expressions change.
-- Enables quick experimentation and iterative problem-solving.
+- Results appear as you type, with no equals button needed.
+- Automatically recalculates when expressions or variables change, making quick experimentation and iterative problem-solving effortless.
+- Reference previous lines and blocks naturally with shortcuts like `ans`, `total`, `subtotal`, `avg`, `subavg`, and `lineX`, plus instant stats when selecting multiple lines.
 
-🔢 **Advanced Math with [Math.js](https://github.com/josdejong/mathjs), giving you a wide range of capabilities:**
+🔢 **Advanced Math powered by [Math.js](https://github.com/josdejong/mathjs), [Nerdamer](https://github.com/jiggzson/nerdamer), and [Formula.js](https://formulajs.info/):**
 
-- Scientific functions (trig, logs, exponentials, statistics, etc.).
-- Unit handling and conversions (5 cm + 2 in, 1 hour to minutes, etc.).
-- Complex and symbolic expressions including percentage operations (10% of 20, 40 + 5%, etc)
-- Currency handling using symbols like $, €, £.
-- Built-in constants and rich numerical operations.
-- And much more...
+- Scientific functions (trig, logs, exponentials, statistics, matrices, etc.) with standard, `BigNumber`, and `Fraction` precision modes.
+- Symbolic algebra (simplify, expand, factor, solve, differentiate, integrate) and Excel-style financial and statistical functions.
+- Unit handling and conversions (`5 cm + 2 in`, `1 hour to minutes`, etc.) plus custom user-defined functions and units.
+- Natural percentage operations (`10% of 20`, `40 + 5%`, etc.), date and time math (`today + 2 weeks`), and number base conversions.
+- Live currency conversion supporting symbols like `$`, `€`, `£`, `¥` and automatic exchange rate updates.
+- International number formatting, built-in constants, and customizable light/dark themes and syntax colors.
 
 📈 **Function Plotting**
 
-- Plot mathematical functions directly within Numara.
-- Useful for visualizing equations, exploring parameter changes, or checking how expressions behave.
+- Plot single or multi-series mathematical functions directly within Numara.
+- Zoom, pan, toggle derivatives and grid lines, and customize plot domains to explore how expressions behave.
 
-🔓 **Open Source**
+🔓 **Open Source & Offline-First**
 
-- MIT-licensed.
-- Unlimited and free to use.
-
-##
+- MIT-licensed, completely free, and unlimited to use with no accounts or telemetry.
+- Works offline on desktop (Windows, macOS, Linux) and as an installable web app (PWA), with optional two-way local folder sync on desktop.
 
 <div align="center">
 
