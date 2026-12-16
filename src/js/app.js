@@ -1,5 +1,5 @@
 import { description } from '../../package.json'
-import { setupCalcManager } from './calc/calcManager.js'
+import { setupCalcManager, warmUpWorker } from './calc/calcManager.js'
 import { initCurrencies } from './calc/currencies.js'
 import { setupUserDefined } from './calc/userDefined.js'
 import { cm, setupEditor } from './editor/index.js'
@@ -28,6 +28,7 @@ import { checkAppUpdate, initAppUpdate, setupAppInfo } from './ui/updater.js'
  */
 async function initializeApp() {
   document.title = description
+  warmUpWorker()
   const isCoarsePointer = Boolean(window.matchMedia?.('(hover: none), (pointer: coarse)')?.matches)
   document.documentElement.classList.toggle('is-mobile', isMobile || isCoarsePointer)
 
@@ -77,10 +78,10 @@ async function initializeApp() {
   initializeContextMenus()
   initializeSettingsTooltips()
   initAppUpdate()
-  checkAppUpdate()
 
   if (isElectron) {
     numara.rendererReady()
+    setTimeout(checkAppUpdate, 2000)
   }
 
   const focusEditorIfIdle = () => {
