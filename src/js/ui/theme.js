@@ -12,6 +12,8 @@ const HEX_COLOR_REGEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a
 
 let colorInputs = []
 let activePicker = null
+let pickerInitialized = false
+let colorChangeTimeout = null
 
 /**
  * Validates a hex color string and falls back to `fallback` if invalid.
@@ -64,6 +66,85 @@ function checkColorChange() {
   })
 }
 
+/**
+ * Lazily renders the color picker rows and binds ColorPicker when `#dialogTheme` is opened.
+ */
+function ensureColorPickerInitialized() {
+  if (pickerInitialized) return
+
+  pickerInitialized = true
+
+  const container = dom.el('.colorPickerContainer')
+
+  if (container) {
+    const syntaxRows = Object.entries(colors.defaults)
+      .filter(([key]) => key !== 'plain')
+      .map(([key, { title }]) => renderColorRow(key, title))
+      .join('')
+
+    container.innerHTML = `${syntaxRows}<div class="colorHR uk-text-secondary uk-margin-small">No syntax</div>${renderColorRow('plain', colors.defaults.plain.title)}`
+  }
+
+  colorInputs = dom.els(COLOR_INPUT_SELECTOR)
+
+  colorInputs.forEach((picker) => {
+    const cls = picker.dataset.class
+    const theme = picker.dataset.theme
+    const safeVal = sanitizeHexColor(app.colors[cls]?.[theme], colors.defaults[cls][theme])
+
+    app.colors[cls][theme] = safeVal
+    picker.value = safeVal
+
+    picker.addEventListener('click', (event) => {
+      activePicker = event.target
+      checkColorChange()
+    })
+
+    picker.addEventListener('close', () => {
+      clearTimeout(colorChangeTimeout)
+
+      if (!HEX_COLOR_REGEX.test(picker.value.trim())) {
+        picker.value = colors.defaults[cls][theme]
+        picker.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+
+      checkColorChange()
+      colors.save()
+    })
+  })
+
+  ColorPicker({
+    el: COLOR_INPUT_SELECTOR,
+    parent: '#dialogTheme',
+    alpha: false,
+    onChange: () => {
+      clearTimeout(colorChangeTimeout)
+      colorChangeTimeout = setTimeout(() => {
+        checkColorChange()
+        colors.save()
+      }, 50)
+    }
+  })
+
+  ColorPicker.ready(() => {
+    const picker = dom.el('#clr-color-value')
+
+    if (!picker || picker.parentNode.querySelector('.clr-custom-reset')) return
+
+    const button = document.createElement('a')
+
+    picker.parentNode.insertBefore(button, picker.nextSibling)
+    button.setAttribute('title', 'Reset color')
+    button.classList.add('clr-custom-reset')
+    button.innerHTML = dom.icons.RotateCcw
+    button.addEventListener('click', () => {
+      resetActivePickerColor()
+      checkColorChange()
+      colors.save()
+    })
+  })
+}
+
 export const colors = {
   defaults: {
     answer: { title: 'Answers', class: '.answer', dark: '#1eb5f0', light: '#17586b' },
@@ -98,85 +179,19 @@ export const colors = {
   initialize: () => {
     app.colors = initStoreObject('colors', colors.defaults)
 
-    const container = dom.el('.colorPickerContainer')
-
-    if (container) {
-      const syntaxRows = Object.entries(colors.defaults)
-        .filter(([key]) => key !== 'plain')
-        .map(([key, { title }]) => renderColorRow(key, title))
-        .join('')
-
-      container.innerHTML = `${syntaxRows}<div class="colorHR uk-text-secondary uk-margin-small">No syntax</div>${renderColorRow('plain', colors.defaults.plain.title)}`
-    }
-
-    colorInputs = dom.els(COLOR_INPUT_SELECTOR)
-
-    colorInputs.forEach((picker) => {
-      const cls = picker.dataset.class
-      const theme = picker.dataset.theme
-      const safeVal = sanitizeHexColor(app.colors[cls]?.[theme], colors.defaults[cls][theme])
-
-      app.colors[cls][theme] = safeVal
-      picker.value = safeVal
-
-      picker.addEventListener('click', (event) => {
-        activePicker = event.target
-        checkColorChange()
-      })
-
-      picker.addEventListener('close', () => {
-        clearTimeout(colorChangeTimeout)
-
-        if (!HEX_COLOR_REGEX.test(picker.value.trim())) {
-          picker.value = colors.defaults[cls][theme]
-          picker.dispatchEvent(new Event('input', { bubbles: true }))
-        }
-
-        checkColorChange()
-        colors.save()
-      })
-    })
-
-    let colorChangeTimeout = null
-
-    ColorPicker({
-      el: COLOR_INPUT_SELECTOR,
-      parent: '#dialogTheme',
-      alpha: false,
-      onChange: () => {
-        clearTimeout(colorChangeTimeout)
-        colorChangeTimeout = setTimeout(() => {
-          checkColorChange()
-          colors.save()
-        }, 50)
-      }
-    })
-
-    ColorPicker.ready(() => {
-      const picker = dom.el('#clr-color-value')
-      const button = document.createElement('a')
-
-      picker.parentNode.insertBefore(button, picker.nextSibling)
-      button.setAttribute('title', 'Reset color')
-      button.classList.add('clr-custom-reset')
-      button.innerHTML = dom.icons.RotateCcw
-      button.addEventListener('click', () => {
-        resetActivePickerColor()
-        checkColorChange()
-        colors.save()
-      })
-    })
-
     dom.customizeThemeButton.addEventListener('click', () => modal.show('#dialogTheme'))
 
     dom.defaultColorsButton.addEventListener('click', () => {
       confirm('This will reset all colors to their default values', colors.reset)
     })
 
+    UIkit.util.on('#dialogTheme', 'beforeshow', ensureColorPickerInitialized, { self: true })
+
     UIkit.util.on(
       '#dialogTheme',
       'shown',
       () => {
+        ensureColorPickerInitialized()
         checkColorChange()
         colors.checkDefaults()
       },
@@ -240,6 +255,8 @@ export const colors = {
    * Resets all custom colors back to application default settings.
    */
   reset: () => {
+    ensureColorPickerInitialized()
+
     const clonedDefaults = structuredClone(colors.defaults)
 
     store.set('colors', clonedDefaults)
