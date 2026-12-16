@@ -55,10 +55,13 @@ const settingsTooltips = {
   calcTimeout: 'Set the timeout for calculations in seconds. (Default: 10)'
 }
 
-/**
- * Initialize settings tooltips for elements with data-help attributes.
- */
-export function initializeSettingsTooltips() {
+let tooltipsInitialized = false
+
+function bindSettingsTooltips() {
+  if (tooltipsInitialized) return
+
+  tooltipsInitialized = true
+
   dom.els('[data-help]').forEach((el) => {
     const key = el.getAttribute('data-help')
 
@@ -66,4 +69,17 @@ export function initializeSettingsTooltips() {
       UIkit.tooltip(el, { title: settingsTooltips[key] })
     }
   })
+}
+
+/**
+ * Initialize settings tooltips lazily when the settings dialog opens.
+ */
+export function initializeSettingsTooltips() {
+  const dialog = dom.el('#dialogSettings')
+
+  if (dialog) {
+    UIkit.util.once('#dialogSettings', 'beforeshow', bindSettingsTooltips, { self: true })
+  } else {
+    bindSettingsTooltips()
+  }
 }
