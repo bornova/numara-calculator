@@ -103,19 +103,28 @@ function isMathUnit(code, symbol) {
 /**
  * Applies updated currencies to app state, autocomplete hints, Math.js units, and syntax tokens.
  * @param {object} currencies Currencies map.
+ * @returns {boolean} True if currency units or hints changed.
  */
 function applyCurrenciesState(currencies) {
   app.currencies = currencies
+
+  let hintsAdded = false
 
   for (const [code, { name }] of Object.entries(currencies)) {
     if (!registeredCurrencyHints.has(code)) {
       registeredCurrencyHints.add(code)
       numaraHints.push({ text: code, desc: name, className: CLASS_NAMES.CURRENCY })
+      hintsAdded = true
     }
   }
 
-  refreshCurrencyState(currencies, app.settings?.currency ?? true)
-  refreshCurrencyTokens()
+  const unitsChanged = refreshCurrencyState(currencies, app.settings?.currency ?? true)
+
+  if (unitsChanged || hintsAdded) {
+    refreshCurrencyTokens()
+  }
+
+  return unitsChanged || hintsAdded
 }
 
 /**
@@ -252,18 +261,23 @@ export async function getRates(isManual = false) {
     try {
       const [symbols, rates] = await Promise.all([fetchJSON(SYMBOLS_URL).catch(() => null), fetchJSON(RATES_URL)])
       const { currencies, lastDate } = buildCurrencies(symbols, rates)
+      const currenciesChanged = applyCurrenciesState(currencies)
+      const dateChanged = Boolean(lastDate && store.get('rateDate') !== lastDate)
 
-      applyCurrenciesState(currencies)
-      store.set('currencies', currencies)
+      if (currenciesChanged || !store.get('currencies')) {
+        store.set('currencies', currencies)
+      }
 
-      if (lastDate) {
+      if (dateChanged) {
         store.set('rateDate', lastDate)
       }
 
-      cm.setOption('mode', app.settings?.syntax ? 'numara' : 'plain')
+      if (currenciesChanged) {
+        cm.setOption('mode', app.settings?.syntax ? 'numara' : 'plain')
 
-      clearEvaluationCache()
-      calculate()
+        clearEvaluationCache()
+        calculate()
+      }
     } catch (error) {
       if (isManual || !store.get('rateDate')) {
         notify('Failed to get exchange rates (' + escapeHTML(String(error)) + ')', 'warning')

@@ -162,7 +162,6 @@ export const app = {
   pageListDocked: null,
   plotFunction: null,
   plotSettings: null,
-  refreshCM: true,
   scopeProperties: {},
   scopeTypes: {},
   settings: null,

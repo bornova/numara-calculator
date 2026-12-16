@@ -55,6 +55,7 @@ export function registerEditorModes() {
           if (state.lastToken === 'formulajs') nextState = 'formulajs.'
           else if (state.lastToken === 'nerdamer') nextState = 'nerdamer.'
           else if (state.lastToken === 'datetime') nextState = 'datetime.'
+          else nextState = 'dot'
         }
 
         state.lastToken = nextState
@@ -101,7 +102,10 @@ export function registerEditorModes() {
         } else if (state.lastToken === 'datetime.') {
           style = 'function'
         } else {
-          const memberMatch = stream.string.slice(0, stream.start).match(/([\p{L}\p{M}_$][\p{L}\p{M}\w$]*)\.\s*$/u)
+          const memberMatch =
+            state.lastToken === 'dot'
+              ? stream.string.slice(0, stream.start).match(/([\p{L}\p{M}_$][\p{L}\p{M}\w$]*)\.\s*$/u)
+              : null
           const parentIdent = memberMatch?.[1]
           const memberKey = parentIdent ? `${parentIdent}.${cmStream}` : null
           const isMemberVariable =

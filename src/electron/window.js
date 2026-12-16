@@ -354,10 +354,44 @@ export function createAppWindow({ onWindowCreated, onWindowClosed } = {}) {
     win.setBounds(initialBounds)
   }
 
-  win.loadFile('build/index.html')
-
   let initialLoadComplete = false
+  let initialWindowRevealed = false
+  let showFallbackTimer = null
   normalBounds = win.getBounds()
+
+  const revealInitialWindow = () => {
+    if (initialWindowRevealed) return
+
+    initialWindowRevealed = true
+    clearTimeout(showFallbackTimer)
+    showFallbackTimer = null
+    ipcMain.removeListener('renderer-ready', revealInitialWindow)
+
+    const activeWin = getWindow()
+
+    if (!activeWin) return
+
+    ensureWindowOnScreen()
+
+    if (config.get('fullSize') && !isMac) activeWin.maximize()
+    if (!app.isPackaged && !process.argv.includes('--hidden')) activeWin.webContents.openDevTools()
+
+    const showTray = config.get('showTray')
+    const wasOpenedAtLogin =
+      ((isMac || isWin) && app.getLoginItemSettings({ args: ['--hidden'] }).wasOpenedAtLogin) ||
+      process.argv.includes('--hidden')
+    const startHidden = showTray && wasOpenedAtLogin
+
+    if (!startHidden) {
+      activeWin.show()
+    } else {
+      hideDockIfVisible()
+    }
+  }
+
+  ipcMain.once('renderer-ready', revealInitialWindow)
+
+  win.loadFile('build/index.html')
 
   win.on('resize', updateNormalBounds)
   win.on('move', updateNormalBounds)
@@ -371,21 +405,8 @@ export function createAppWindow({ onWindowCreated, onWindowClosed } = {}) {
 
     initialLoadComplete = true
 
-    ensureWindowOnScreen()
-
-    if (config.get('fullSize') && !isMac) win.maximize()
-    if (!app.isPackaged && !process.argv.includes('--hidden')) win.webContents.openDevTools()
-
-    const showTray = config.get('showTray')
-    const wasOpenedAtLogin =
-      ((isMac || isWin) && app.getLoginItemSettings({ args: ['--hidden'] }).wasOpenedAtLogin) ||
-      process.argv.includes('--hidden')
-    const startHidden = showTray && wasOpenedAtLogin
-
-    if (!startHidden) {
-      win.show()
-    } else {
-      hideDockIfVisible()
+    if (!initialWindowRevealed) {
+      showFallbackTimer = setTimeout(revealInitialWindow, 1500)
     }
   })
 
@@ -458,6 +479,9 @@ export function createAppWindow({ onWindowCreated, onWindowClosed } = {}) {
   }
 
   win.on('closed', () => {
+    clearTimeout(showFallbackTimer)
+    showFallbackTimer = null
+    ipcMain.removeListener('renderer-ready', revealInitialWindow)
     win = null
     normalBounds = null
     onWindowClosed?.()

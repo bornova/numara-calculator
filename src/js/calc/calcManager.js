@@ -356,8 +356,6 @@ const PAGE_CALL_REGEX = /\bpage\s*\(/
 function calculate() {
   debouncedCalculate.cancel()
 
-  if (app.refreshCM) cm.refresh()
-
   const cmValue = cm.getValue()
   const isEmpty = cmValue === ''
 
@@ -603,11 +601,21 @@ function setupCalcManager() {
   })
 }
 
+/**
+ * Spawns the background calculation worker early so it initializes in parallel with UI startup.
+ */
+function warmUpWorker() {
+  if (typeof Worker !== 'undefined') {
+    getWorker()
+  }
+}
+
 export {
   calculate,
   clearEvaluationCache,
   debouncedSavePageState,
   setupCalcManager,
   validateUdfInWorker,
-  validateUduInWorker
+  validateUduInWorker,
+  warmUpWorker
 }

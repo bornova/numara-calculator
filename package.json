@@ -2,7 +2,7 @@
   "name": "numara",
   "productName": "Numara",
   "description": "Numara Calculator",
-  "version": "8.2.1",
+  "version": "8.2.2",
   "author": {
     "name": "Timur Atalay",
     "email": "mail@numara.io",
@@ -37,15 +37,15 @@
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "function-plot": "^1.26.1",
     "globals": "^17.15.0",
-    "lucide": "^1.89.0",
+    "lucide": "^1.92.0",
     "luxon": "^3.7.2",
     "mathjs": "^15.3.0",
     "nerdamer-prime": "^1.5.0",
-    "prettier": "^3.10.2",
-    "uikit": "^3.25.32"
+    "prettier": "^3.10.3",
+    "uikit": "^3.25.33"
   },
   "dependencies": {
     "electron-log": "^5.4.4",

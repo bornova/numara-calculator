@@ -13,6 +13,7 @@ import { getSelectionLineRange, initStats, updateSelectionStats } from './stats.
 import { initTooltips } from './tooltips.js'
 
 let previousActiveLine = -1
+let forceBottomTimer = null
 
 /** Main calculator CodeMirror instance. */
 export let cm = null
@@ -32,6 +33,31 @@ export let uduCodeEditor = null
  */
 export function getJsEditors() {
   return [udfEditor, udfCodeEditor, uduCodeEditor].filter(Boolean)
+}
+
+/**
+ * Lazily creates the UDF/UDU CodeMirror instances when the UDFU dialog is first opened.
+ */
+export function ensureJsEditors() {
+  const mode = app.settings?.syntax === false ? 'plain' : 'javascript'
+  const matchBrackets = app.settings?.syntax !== false && app.settings?.matchBrackets ? { maxScanLines: 10 } : false
+  const autoCloseBrackets = Boolean(app.settings?.closeBrackets ?? true)
+  const opts = { mode, matchBrackets, autoCloseBrackets }
+
+  if (!udfEditor && dom.udfBodyInput) {
+    udfEditor = createJsEditor(dom.udfBodyInput, 'udfBodyCodeMirror', () => events.emit('udf:save'), {
+      ...opts,
+      viewportMargin: Infinity
+    })
+  }
+
+  if (!udfCodeEditor && dom.udfCodeInput) {
+    udfCodeEditor = createJsEditor(dom.udfCodeInput, 'udfCodeCodeMirror', () => events.emit('udfCode:save'), opts)
+  }
+
+  if (!uduCodeEditor && dom.uduCodeInput) {
+    uduCodeEditor = createJsEditor(dom.uduCodeInput, 'uduCodeCodeMirror', () => events.emit('uduCode:save'), opts)
+  }
 }
 
 /**
@@ -271,7 +297,8 @@ export function setupEditor() {
     }
 
     updateSelectionStats(editor)
-    setTimeout(cmForceBottom, 20)
+    clearTimeout(forceBottomTimer)
+    forceBottomTimer = setTimeout(cmForceBottom, 20)
   })
 
   cm.on('gutterClick', (editor, line, gutter) => {
@@ -293,28 +320,8 @@ export function setupEditor() {
 
   cm.on('scrollCursorIntoView', cmForceBottom)
 
-  document.addEventListener('keydown', (event) => {
-    app.refreshCM = !event.repeat
-  })
-
-  document.addEventListener('keyup', () => {
-    app.refreshCM = true
-  })
-
   initStats(cm)
   initTooltips(cm)
 
-  if (dom.udfBodyInput) {
-    udfEditor = createJsEditor(dom.udfBodyInput, 'udfBodyCodeMirror', () => events.emit('udf:save'), {
-      viewportMargin: Infinity
-    })
-  }
-
-  if (dom.udfCodeInput) {
-    udfCodeEditor = createJsEditor(dom.udfCodeInput, 'udfCodeCodeMirror', () => events.emit('udfCode:save'))
-  }
-
-  if (dom.uduCodeInput) {
-    uduCodeEditor = createJsEditor(dom.uduCodeInput, 'uduCodeCodeMirror', () => events.emit('uduCode:save'))
-  }
+  document.fonts?.ready?.then(() => cm?.refresh())
 }

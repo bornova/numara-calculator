@@ -338,9 +338,15 @@ export const settings = {
       showTrayLabel.textContent = isMac ? 'Keep in menu bar' : 'Keep in system tray'
     }
 
-    await settings.prep()
+    Object.keys(app.settings).forEach(checkMods)
 
-    if (app.settings.currency && (app.settings.currencyInterval !== 'manual' || !store.get('rateDate'))) getRates()
+    if (app.settings.currency) {
+      if (!store.get('rateDate')) {
+        getRates()
+      } else if (app.settings.currencyInterval !== 'manual') {
+        setTimeout(() => getRates(), 1500)
+      }
+    }
   },
 
   /** Prepare settings dialog items. */
@@ -476,7 +482,10 @@ export const settings = {
     setupPageList(true)
     cm.refresh()
     syncOutputHeights()
-    await checkSize()
+
+    if (dom.dialogSettings?.classList.contains('uk-open')) {
+      await checkSize()
+    }
 
     if (shouldCalculate) {
       calculate()
