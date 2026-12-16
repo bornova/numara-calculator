@@ -21,11 +21,21 @@ const functionHints = mathFunctions
   .filter(([f]) => f !== 'DateTime')
   .map(([f]) => ({ text: f, className: CLASS_NAMES.FUNCTION }))
 
-const constantHints = mathConstants.map(([c]) => ({
-  text: c,
-  desc: math.help(c).doc.description,
-  className: CLASS_NAMES.CONSTANT
-}))
+const constantHints = mathConstants.map(([c]) => {
+  let cachedDesc
+
+  return {
+    text: c,
+    get desc() {
+      if (cachedDesc === undefined) {
+        cachedDesc = math.help(c).doc.description
+      }
+
+      return cachedDesc
+    },
+    className: CLASS_NAMES.CONSTANT
+  }
+})
 
 const unitHints = allUnits.map((u) => u.hint)
 const keywordHints = keywords.map((key) => ({ ...key, className: CLASS_NAMES.KEYWORD }))
