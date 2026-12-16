@@ -10,7 +10,14 @@ import {
 } from '../core/udfu.js'
 import { escapeHTML } from '../core/utils.js'
 import { dom } from '../dom.js'
-import { highlightJsCode, refreshEditor, udfCodeEditor, udfEditor, uduCodeEditor } from '../editor/index.js'
+import {
+  ensureJsEditors,
+  highlightJsCode,
+  refreshEditor,
+  udfCodeEditor,
+  udfEditor,
+  uduCodeEditor
+} from '../editor/index.js'
 import { app } from '../state/appState.js'
 import { events } from '../state/events.js'
 import { parseLegacyUdf } from '../state/migration.js'
@@ -312,6 +319,8 @@ function renderList(type) {
  * Refreshes the User Defined Functions & Units dialog lists, code editors, and active view mode.
  */
 function prepareUdfuDialog() {
+  ensureJsEditors()
+
   const savedMode = store.get('udfuMode') === 'code' ? 'code' : 'form'
 
   resetForm('func')
