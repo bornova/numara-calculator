@@ -26,6 +26,83 @@ math.import(
   { override: true }
 )
 
+// Each operator works on both Number and BigInt. `>>>` is left out because its result depends on a fixed width.
+const BITWISE_OPERATORS = {
+  bitAnd: (x, y) => x & y,
+  bitOr: (x, y) => x | y,
+  bitXor: (x, y) => x ^ y,
+  bitNot: (x) => ~x,
+  leftShift: (x, y) => x << y,
+  rightArithShift: (x, y) => x >> y
+}
+
+// First operands for which Math.js returns early without evaluating the second one.
+const BITWISE_SHORT_CIRCUITS = {
+  bitAnd: [0, false],
+  bitOr: [-1, true]
+}
+
+const isInt32 = (x) => (x | 0) === x
+
+/**
+ * Replaces the 32-bit `number` implementation of a Math.js bitwise function with one that is exact for safe integers.
+ * @param {string} name Math.js function name.
+ * @param {Function} operator Operator to apply to BigInt operands.
+ */
+function extendBitwiseFunction(name, operator) {
+  const { signatures } = math[name]
+  const signature = operator.length === 1 ? 'number' : 'number,number'
+  const isShift = name.endsWith('Shift')
+
+  const calculate = (...args) => {
+    // Native shifts use only the lowest 5 bits of the count, and `<<` also wraps the result
+    const isNativeSafe = args.every(isInt32) && (!isShift || (name === 'rightArithShift' && args[1] < 32))
+
+    if (isNativeSafe || !args.every(Number.isInteger) || (isShift && args[1] < 0)) {
+      return signatures[signature](...args)
+    }
+
+    let result = NaN
+
+    if (args.every(Number.isSafeInteger)) {
+      // Shifting a safe integer by more than 53 bits gives the same outcome as shifting it by 53
+      const operands = isShift ? [args[0], Math.min(args[1], 53)] : args
+
+      result = Number(operator(...operands.map(BigInt)))
+    }
+
+    if (!Number.isSafeInteger(result)) {
+      throw new Error(`Safe integers expected in function ${name}. Use BigNumber for values beyond 2^53 - 1`)
+    }
+
+    return result
+  }
+
+  math.import({ [name]: math.typed(name, { ...signatures, [signature]: calculate }) }, { override: true })
+
+  const shortCircuits = BITWISE_SHORT_CIRCUITS[name]
+
+  if (shortCircuits) {
+    const bitwiseFn = math[name]
+
+    // The import above removes the built-in transform, which also contains the 32-bit implementation
+    const transform = (args, _math, scope) => {
+      const x = args[0].compile().evaluate(scope)
+
+      if (!math.isCollection(x) && (isNaN(x) || shortCircuits.includes(x))) {
+        return Number(x) + 0 // Adding 0 turns -0 into 0
+      }
+
+      return bitwiseFn(x, args[1].compile().evaluate(scope))
+    }
+
+    transform.rawArgs = true
+    math.expression.mathWithTransform[name] = transform
+  }
+}
+
+Object.entries(BITWISE_OPERATORS).forEach(([name, operator]) => extendBitwiseFunction(name, operator))
+
 const BUILTIN_UNIT_KEYS = new Set(Object.keys(math.Unit.UNITS))
 const BUILTIN_MATH_KEYS = new Set(Object.keys(math.expression.mathWithTransform))
 

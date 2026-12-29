@@ -853,5 +853,81 @@ export const customCases = [
     },
     expressions: ['1.234 + 1', '1,234 + 1', '1,234.56 + 1.234,56 + 1 234.56'],
     expected: ['1 235', '2,234', '3 703,68']
+  },
+  {
+    name: 'Bitwise Operators Above 32 Bits',
+    expressions: [
+      '2^40 | 1',
+      '(2^40 + 5) & (2^40 + 3)',
+      'bitXor(2^40, 1)',
+      '~(2^40)',
+      '1 << 40',
+      '1 << 31',
+      '2^40 >> 4',
+      '-(2^40) >> 4',
+      '2^40 >> 2^40',
+      '0xFFFFFFFF | 0',
+      '[2^40, 1] | 1',
+      '[2^40, 1] >> 4'
+    ],
+    expected: [
+      '1.099511627777e+12',
+      '1.099511627777e+12',
+      '1.099511627777e+12',
+      '-1.099511627777e+12',
+      '1.099511627776e+12',
+      '2147483648',
+      '68719476736',
+      '-68719476736',
+      '0',
+      '4294967295',
+      '[1.099511627777e+12, 1]',
+      '[68719476736, 0]'
+    ]
+  },
+  {
+    name: 'Right Shifts By 32 Bits Or More',
+    expressions: ['1000 >> 31', '1000 >> 32', '(2^31 - 1) >> 32', '-1000 >> 40', '1000 >> 2^40', '[1000, -1] >> 32'],
+    expected: ['0', '0', '0', '-1', '0', '[0, -1]']
+  },
+  {
+    name: 'Bitwise Operators Reject Unsafe Integers',
+    expressions: ['2^53 | 1', '~(2^53 - 1)', '1 << 52', '1 << 53', '1 << 2^40', '[2^60, 1] & 1'],
+    expected: [
+      /Safe integers expected in function bitOr.*BigNumber/,
+      /Safe integers expected in function bitNot.*BigNumber/,
+      '4.503599627370496e+15',
+      /Safe integers expected in function leftShift.*BigNumber/,
+      /Safe integers expected in function leftShift.*BigNumber/,
+      /Safe integers expected in function bitAnd.*BigNumber/
+    ]
+  },
+  {
+    name: 'Bitwise Operators Keep Existing Behavior',
+    expressions: ['5 & 3', '-5 >> 1', '-1 >>> 0', '1 << -1', '1.5 | 1', '0 & x', '-1 | x', 'true | x', '1 | x'],
+    expected: [
+      '1',
+      '-3',
+      '4294967295',
+      '-2147483648',
+      /Integers expected in function bitOr/,
+      '0',
+      '-1',
+      '1',
+      /Undefined symbol x/
+    ]
+  },
+  {
+    name: 'Bitwise Operators With BigNumber',
+    settings: {
+      numericOutput: 'BigNumber'
+    },
+    expressions: ['2^60 | 1', '1 << 60', '2^60 >> 4', '~(2^60)'],
+    expected: [
+      '1.152921504606846977e+18',
+      '1.152921504606846976e+18',
+      '7.2057594037927936e+16',
+      '-1.152921504606846977e+18'
+    ]
   }
 ]
