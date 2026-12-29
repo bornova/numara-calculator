@@ -853,5 +853,66 @@ export const customCases = [
     },
     expressions: ['1.234 + 1', '1,234 + 1', '1,234.56 + 1.234,56 + 1 234.56'],
     expected: ['1 235', '2,234', '3 703,68']
+  },
+  {
+    name: 'Python-Style Exponent Operator (**)',
+    expressions: [
+      '3**3',
+      '3 ** 3',
+      '2**-1',
+      '-2**2',
+      '2**3**2',
+      '2*3',
+      'a = 4',
+      'a**2 + 1',
+      '(3 m)**2 to m^2',
+      '5 m**2 to cm**2',
+      '[1,2;3,4]**2',
+      '[1,2;3,4].**2',
+      'cube(x) = x**3',
+      'cube(3)'
+    ],
+    expected: [
+      '27',
+      '27',
+      '0.5',
+      '-4',
+      '512',
+      '6',
+      '4',
+      '17',
+      '9 m^2',
+      '50000 cm^2',
+      '[[7, 10], [15, 22]]',
+      '[[1, 4], [9, 16]]',
+      /.*/,
+      '27'
+    ]
+  },
+  {
+    name: 'Python-Style Exponent Operator in Keywords and Symbolic Functions',
+    expressions: [
+      '10',
+      '20',
+      'total**2',
+      'simplify("x**2 * x")',
+      'derivative("x**3", "x")',
+      'symbolicEqual("x**2", "x * x")',
+      'nerdamer("x**2*x")'
+    ],
+    expected: ['10', '20', '900', 'x ^ 3', '3 * x ^ 2', 'true', 'x^3']
+  },
+  {
+    name: 'Python-Style Exponent Operator Leaves Text and Invalid Input Alone',
+    expressions: ['"a**b"', 'concat("x**2", "!")', '2***3', '2* *3'],
+    expected: ['a**b', 'x**2!', /Value expected|Unexpected|SyntaxError/, /Value expected|Unexpected|SyntaxError/]
+  },
+  {
+    name: 'Python-Style Exponent Operator With Comma-Decimal Format',
+    settings: {
+      numberFormat: '1.234,56'
+    },
+    expressions: ['1,5**2', '10**3 + 0,5'],
+    expected: ['2,25', /^1\.?000,5$/]
   }
 ]

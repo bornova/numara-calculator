@@ -34,7 +34,13 @@ import {
   refreshCurrencyState,
   replaceCurrencySymbol
 } from './mathInstance.js'
-import { normalizeNumberInput, stripComments, stripLeadingColonLabel, transformOutsideStrings } from './preprocessor.js'
+import {
+  normalizeNumberInput,
+  normalizePowerOperator,
+  stripComments,
+  stripLeadingColonLabel,
+  transformOutsideStrings
+} from './preprocessor.js'
 import { applyUdfuToMath, isPlainNamespaceObject } from './udfu.js'
 import { findPageByRef, getSystemLocale } from './utils.js'
 
@@ -697,6 +703,9 @@ function evaluateLine(line, lineIndex, stats, prevLineText) {
 
     // Pre-process number format and currency symbols
     line = normalizeNumberInput(line)
+
+    // Accept Python-style exponents (`a ** b`)
+    line = normalizePowerOperator(line)
 
     if (currencySymbolsRegex) {
       line = transformOutsideStrings(line, (segment) =>

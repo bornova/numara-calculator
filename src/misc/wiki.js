@@ -53,6 +53,14 @@ You can assign numbers, units, currencies, strings, dates, objects, arrays, and 
     item.w * item.h               | 50 cm^2
     π_val = 10                    | 10
 
+### Exponents
+
+Powers can be written with \`^\` or the Python-style \`**\` operator. Both behave identically:
+
+    3^3                           | 27
+    3**3                          | 27
+    (3 m)**2                      | 9 m^2
+
 ### Shortcut keywords
 
 \`ans\` or \`_\` Returns the answer from the previous calculated line.
