@@ -210,6 +210,27 @@ export function normalizeNumberInput(line) {
   )
 }
 
+const POWER_OPERATOR_REGEX = /(?<!\*)\*\*(?!\*)/g
+const SYMBOLIC_STRING_ARGS_REGEX =
+  /\b(?:simplify|simplifyCore|simplifyConstant|derivative|rationalize|symbolicEqual|parse|compile|evaluate)\(\s*"(?:\\.|[^"\\])*"(?:\s*,\s*"(?:\\.|[^"\\])*")?/g
+
+/**
+ * Converts the Python-style exponent operator to its Math.js equivalent (a ** b -> a ^ b).
+ * String literals are left untouched, except expressions passed directly to Math.js functions
+ * that parse them (e.g. derivative("x**3", "x")).
+ * @param {string} line The input expression line.
+ * @returns {string} The line with exponents in Math.js syntax.
+ */
+export function normalizePowerOperator(line) {
+  if (!line.includes('**')) {
+    return line
+  }
+
+  const toCaret = (segment) => segment.replace(POWER_OPERATOR_REGEX, '^')
+
+  return transformOutsideStrings(line, toCaret).replace(SYMBOLIC_STRING_ARGS_REGEX, toCaret)
+}
+
 const COMMENT_OR_STRING_REGEX = new RegExp(`${REGEX_STRING_LITERAL.source}|(\\/\\/.*|#.*)`, 'g')
 
 /**

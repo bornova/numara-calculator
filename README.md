@@ -49,6 +49,7 @@ Whether you're jotting down quick arithmetic, testing formulas, converting units
 
 - Scientific functions (trig, logs, exponentials, statistics, matrices, etc.) with standard, `BigNumber`, and `Fraction` precision modes.
 - Symbolic algebra (simplify, expand, factor, solve, differentiate, integrate) and Excel-style financial and statistical functions.
+- Exponents written as either `3^3` or Python-style `3**3`.
 - Unit handling and conversions (`5 cm + 2 in`, `1 hour to minutes`, etc.) plus custom user-defined functions and units.
 - Natural percentage operations (`10% of 20`, `40 + 5%`, etc.), date and time math (`today + 2 weeks`), and number base conversions.
 - Live currency conversion supporting symbols like `$`, `€`, `£`, `¥` and automatic exchange rate updates.
